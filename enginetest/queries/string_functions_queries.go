@@ -657,6 +657,30 @@ var StringFunctionsScriptTests = []ScriptTest{
 			},
 		},
 	},
+	{
+		Name:    "lower and upper read a time as text and return text",
+		Dialect: "mysql",
+		SetUpScript: []string{
+			"CREATE TABLE t (id INT PRIMARY KEY, dt DATETIME, ts TIMESTAMP, tm TIME);",
+			"INSERT INTO t VALUES (1, '2026-08-20 13:45:10', '2026-08-20 13:45:10', '13:45:10');",
+			"CREATE TABLE c AS SELECT LOWER(dt) a, UPPER(ts) b, UPPER(tm) c, LOWER(id) d FROM t;",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "SELECT CAST(LOWER(dt) AS CHAR), CAST(UPPER(ts) AS CHAR), LOWER(tm) FROM t;",
+				Expected: []sql.Row{{"2026-08-20 13:45:10", "2026-08-20 13:45:10", "13:45:10"}},
+			},
+			{
+				Query:    "SELECT * FROM c;",
+				Expected: []sql.Row{{"2026-08-20 13:45:10", "2026-08-20 13:45:10", "13:45:10", "1"}},
+			},
+			{
+				// MySQL types these VARCHAR; GMS types its string results LONGTEXT, as it does CONCAT's.
+				Query:    "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'c' ORDER BY ordinal_position;",
+				Expected: []sql.Row{{"a", "longtext"}, {"b", "longtext"}, {"c", "longtext"}, {"d", "longtext"}},
+			},
+		},
+	},
 }
 
 var BrokenRegexScriptTests = []ScriptTest{
