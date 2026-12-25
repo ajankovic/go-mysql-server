@@ -89,6 +89,44 @@ func TestJoinOps(t *testing.T, harness Harness, tests []joinOpTest) {
 	}
 }
 
+// joinSubquerySetup creates tables for joinSubqueryTests, without indexes.
+var joinSubquerySetup = []string{
+	"CREATE TABLE a (id INT, x INT);",
+	"CREATE TABLE b (id INT, x INT);",
+	"CREATE TABLE c (id INT, x INT, y INT);",
+	"CREATE TABLE d (id INT, x INT);",
+	"INSERT INTO a VALUES (1, 1), (2, 2), (3, 3);",
+	"INSERT INTO b VALUES (1, 1), (2, 2), (3, 3);",
+	"INSERT INTO c VALUES (1, 1, 7), (2, 2, 1), (3, 2, 2);",
+	"INSERT INTO d VALUES (1, 7), (2, 1), (1, 1), (2, 2), (3, NULL);",
+}
+
+// joinSubqueryTests have a subquery in an ON condition that reads a table that no other part of the comparison names.
+// The condition can only be tested after that table is joined.
+var joinSubqueryTests = []JoinOpTests{
+	{
+		Query:    "SELECT a.id, b.id, c.id FROM a JOIN (b LEFT JOIN c ON b.x = c.x) ON a.x = b.x AND b.id IN (SELECT d.id FROM d WHERE d.x = c.y)",
+		Expected: []sql.Row{{1, 1, 1}, {2, 2, 2}, {2, 2, 3}},
+	},
+	{
+		Query:    "SELECT a.id, b.id, c.id FROM a JOIN (b JOIN c ON b.x = c.x) ON a.x = b.x AND b.id = (SELECT MAX(d.id) FROM d WHERE d.x = c.y)",
+		Expected: []sql.Row{{1, 1, 1}, {2, 2, 2}, {2, 2, 3}},
+	},
+	{
+		Query:    "SELECT a.id, b.id, c.id, e.id FROM a JOIN (b LEFT JOIN (c JOIN d e ON c.x = e.x) ON b.x = c.x) ON a.x = b.x AND b.id IN (SELECT d.id FROM d WHERE d.x = c.y)",
+		Expected: []sql.Row{{1, 1, 1, 1}, {1, 1, 1, 2}, {2, 2, 2, 2}, {2, 2, 3, 2}},
+	},
+	{
+		Query:    "SELECT a.id, b.id, c.id FROM a JOIN (b LEFT JOIN c ON b.x = c.x) ON a.x = b.x AND NOT EXISTS (SELECT 1 FROM d WHERE d.x = c.y AND d.id = a.id)",
+		Expected: []sql.Row{{3, 3, nil}},
+	},
+	{
+		// The table is read by a subquery inside the subquery.
+		Query:    "SELECT a.id, b.id, c.id FROM a JOIN (b LEFT JOIN c ON b.x = c.x) ON a.x = b.x AND b.id IN (SELECT d.id FROM d WHERE d.x = (SELECT MAX(d2.x) FROM d d2 WHERE d2.x = c.y))",
+		Expected: []sql.Row{{1, 1, 1}, {2, 2, 2}, {2, 2, 3}},
+	},
+}
+
 type joinOpTest struct {
 	name  string
 	setup [][]string
@@ -3097,6 +3135,26 @@ WHERE
 				Expected: []sql.Row{{uint64(1)}},
 			},
 		},
+	},
+	{
+		name:  "join condition with a subquery that reads another table of the join",
+		setup: [][]string{joinSubquerySetup},
+		tests: joinSubqueryTests,
+	},
+	{
+		name: "join condition with a subquery that reads another table of the join, with indexes",
+		setup: [][]string{
+			joinSubquerySetup,
+			{
+				"CREATE UNIQUE INDEX a_id ON a (id);",
+				"CREATE INDEX a_x ON a (x);",
+				"CREATE INDEX b_x ON b (x);",
+				"CREATE INDEX c_x ON c (x);",
+				"CREATE INDEX c_y ON c (y);",
+				"CREATE INDEX d_x ON d (x);",
+			},
+		},
+		tests: joinSubqueryTests,
 	},
 	{
 		// https://github.com/dolthub/dolt/issues/10527

@@ -258,6 +258,32 @@ func TestJoinOrderBuilder_populateSubgraph(t *testing.T) {
 		expEdges []edge
 	}{
 		{
+			// The subquery reads C, so its condition needs C as well as A.
+			name: "inner join with a correlated subquery",
+			join: plan.NewInnerJoin(
+				ctx,
+				tableNode(db, "a"),
+				plan.NewInnerJoin(
+					ctx,
+					tableNode(db, "b"),
+					tableNode(db, "c"),
+					newEq("b.x=c.x"),
+				),
+				expression.NewAnd(newEq("a.x=b.x"), subqueryEq(db)),
+			),
+			expEdges: []edge{
+				newEdge2(plan.JoinTypeInner, "011", "011", "010", "001", nil,
+					newEq("b.x=c.x"),
+					""), // B x C
+				newEdge2(plan.JoinTypeInner, "110", "110", "100", "011", nil,
+					newEq("a.x=b.x"),
+					""), // A x (BC)
+				newEdge2(plan.JoinTypeInner, "101", "101", "100", "011", nil,
+					subqueryEq(db),
+					""), // A x (BC)
+			},
+		},
+		{
 			name: "cross join",
 			join: plan.NewCrossJoin(
 				ctx,
@@ -1024,4 +1050,14 @@ func assertScalarEq(t *testing.T, exp, cmp sql.Expression) {
 		require.Equal(t, exp.Name(), cmp.Name())
 		require.Equal(t, exp.String(), cmp.String())
 	}
+}
+
+// subqueryEq compares a.y with a subquery over d that reads c.x.
+func subqueryEq(db *memory.Database) sql.Expression {
+	tabId, colId := getIds([]string{"a", "y"})
+	_, cx := getIds([]string{"c", "x"})
+	return expression.NewEquals(
+		expression.NewGetFieldWithTable(colId, tabId, types.Int64, "", "a", "y", false),
+		plan.NewSubquery(tableNode(db, "d"), "").WithCorrelated(sql.NewColSet(sql.ColumnId(cx))),
+	)
 }
