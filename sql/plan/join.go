@@ -100,6 +100,21 @@ func (i JoinType) IsFullOuter() bool {
 	return i == JoinTypeFullOuter
 }
 
+// NullComplementedSides reports whether each join input can be
+// NULL-complemented when no matching row exists.
+func (i JoinType) NullComplementedSides() (left, right bool) {
+	switch {
+	case i.IsFullOuter():
+		return true, true
+	case i.IsLeftOuter() || i == JoinTypeLateralLeft:
+		return false, true
+	case i.IsRightOuter() || i == JoinTypeLateralRight:
+		return true, false
+	default:
+		return false, false
+	}
+}
+
 // IsPreservedTable reports whether the table or nest at child index
 // |childNum| is on the preserved side of this join operation.
 // In an outer join, rows from the preserved table are returned even when
