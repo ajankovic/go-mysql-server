@@ -646,6 +646,37 @@ var IndexKeyTypesScriptTests = []ScriptTest{
 		},
 	},
 	{
+		// u has no index on s, so its answers show what the lookups on t must match.
+		Dialect: "mysql",
+		Name:    "number keys of an outer row are not used for string column lookups",
+		SetUpScript: []string{
+			"create table t (i int primary key, s varchar(20), index (s))",
+			"insert into t values (1, '1'), (2, '01'), (3, '1.0'), (4, '2'), (5, null)",
+			"create table u (i int primary key, s varchar(20))",
+			"insert into u select * from t",
+			"create table n (i int primary key, a int, v varchar(20))",
+			"insert into n values (1, 1, '1'), (2, 2, '2'), (3, 3, '3'), (4, null, null)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "select i, (select count(*) from t where t.s = n.a) from n order by i",
+				Expected: []sql.Row{{1, 3}, {2, 1}, {3, 0}, {4, 0}},
+			},
+			{
+				Query:    "select i, (select count(*) from u where u.s = n.a) from n order by i",
+				Expected: []sql.Row{{1, 3}, {2, 1}, {3, 0}, {4, 0}},
+			},
+			{
+				Query:    "select i from n where i not in (select 1 from t where t.s = n.a and t.i = 2) order by i",
+				Expected: []sql.Row{{2}, {3}, {4}},
+			},
+			{
+				Query:    "select i, (select count(*) from t where t.s = n.v) from n order by i",
+				Expected: []sql.Row{{1, 1}, {2, 1}, {3, 0}, {4, 0}},
+			},
+		},
+	},
+	{
 		Name: "binary type primary key",
 		SetUpScript: []string{
 			"create table t (b binary(3) primary key);",
