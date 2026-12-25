@@ -113,6 +113,9 @@ func simplifyPartialJoinParents(n sql.Node) (sql.Node, bool) {
 				return nil, false
 			}
 			ret = n.Child
+		case *plan.TableCountLookup:
+			// This stands for such an aggregate, and is not a table that can be joined.
+			return nil, false
 		case *plan.Project, *plan.Sort, *plan.Distinct, *plan.TopN, *plan.Limit, *plan.Window:
 			// TODO: In most cases, it's necessary to remove *plan.Limit because child Filter nodes will have been
 			//  hoisted out. But what if Limit.Limit evals to 0? https://github.com/dolthub/dolt/issues/10493

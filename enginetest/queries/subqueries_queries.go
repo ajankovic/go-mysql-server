@@ -533,6 +533,43 @@ FROM ((SELECT 0 AS val0) AS q0
 		},
 	},
 	{
+		Name: "EXISTS over a count of a whole table",
+		SetUpScript: []string{
+			"CREATE TABLE cnt_o (k INT PRIMARY KEY, a INT, b INT);",
+			"CREATE TABLE cnt_p (id INT PRIMARY KEY, x INT, y INT);",
+			"CREATE TABLE cnt_q (j INT PRIMARY KEY, m INT);",
+			"INSERT INTO cnt_o VALUES (1, 10, 20), (2, 11, 21), (3, 12, 22), (4, 20, 40);",
+			"INSERT INTO cnt_p VALUES (100, 200, 11), (101, 201, 10);",
+			"INSERT INTO cnt_q VALUES (1, 100), (2, 101), (7, 100);",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "SELECT v.k FROM cnt_o v WHERE EXISTS (SELECT COUNT(*) FROM cnt_p) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {2}, {3}, {4}},
+			},
+			{
+				Query:    "SELECT v.k FROM cnt_o v WHERE NOT EXISTS (SELECT COUNT(*) FROM cnt_p) ORDER BY v.k;",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "SELECT v.k FROM cnt_o v WHERE EXISTS (SELECT COUNT(id) FROM cnt_p t2) AND v.k > 2 ORDER BY v.k;",
+				Expected: []sql.Row{{3}, {4}},
+			},
+			{
+				Query:    "SELECT v.k FROM cnt_o v WHERE EXISTS (SELECT COUNT(*) FROM cnt_p LIMIT 0) ORDER BY v.k;",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "SELECT v.k FROM cnt_o v WHERE EXISTS (SELECT 1 FROM cnt_p t2 WHERE t2.y = v.a AND EXISTS (SELECT COUNT(*) FROM cnt_q)) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {2}},
+			},
+			{
+				Query:    "SELECT v.k FROM cnt_o v WHERE EXISTS (SELECT 1 FROM (SELECT COUNT(*) AS c FROM cnt_p) z WHERE z.c = v.k) ORDER BY v.k;",
+				Expected: []sql.Row{{2}},
+			},
+		},
+	},
+	{
 		Name: "Nested Subquery projections (NTC)",
 		SetUpScript: []string{
 			`CREATE TABLE dcim_site (id char(32) NOT NULL,created date,last_updated datetime,_custom_field_data json NOT NULL,name varchar(100) NOT NULL,_name varchar(100) NOT NULL,slug varchar(100) NOT NULL,facility varchar(50) NOT NULL,asn bigint,time_zone varchar(63) NOT NULL,description varchar(200) NOT NULL,physical_address varchar(200) NOT NULL,shipping_address varchar(200) NOT NULL,latitude decimal(8,6),longitude decimal(9,6),contact_name varchar(50) NOT NULL,contact_phone varchar(20) NOT NULL,contact_email varchar(254) NOT NULL,comments longtext NOT NULL,region_id char(32),status_id char(32),tenant_id char(32),PRIMARY KEY (id),KEY dcim_site_region_id_45210932 (region_id),KEY dcim_site_status_id_e6a50f56 (status_id),KEY dcim_site_tenant_id_15e7df63 (tenant_id),UNIQUE KEY name (name),UNIQUE KEY slug (slug)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;`,
