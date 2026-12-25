@@ -421,6 +421,39 @@ FROM ((SELECT 0 AS val0) AS q0
 		},
 	},
 	{
+		Name: "filters on outer columns stay in a join nested on the null side of an outer join",
+		SetUpScript: []string{
+			"CREATE TABLE nested_o (k INT PRIMARY KEY, a INT, b INT);",
+			"CREATE TABLE nested_p (id INT PRIMARY KEY, x INT, y INT);",
+			"CREATE TABLE nested_q (j INT PRIMARY KEY, m INT);",
+			"INSERT INTO nested_o VALUES (1, 10, 20), (2, 11, 21), (3, 12, 22), (4, 20, 40);",
+			"INSERT INTO nested_p VALUES (100, 200, 11), (101, 201, 10);",
+			"INSERT INTO nested_q VALUES (1, 100), (2, 101), (7, 100);",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "SELECT v.k FROM nested_o v WHERE EXISTS (SELECT 1 FROM nested_q q LEFT JOIN (nested_p p JOIN (SELECT t2.y FROM nested_p t2 WHERE v.k <> 2) z ON TRUE) ON TRUE WHERE z.y IS NULL) ORDER BY v.k;",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				Query:    "SELECT v.k FROM nested_o v WHERE 7 IN (SELECT q.j FROM nested_q q LEFT JOIN (nested_p p JOIN (SELECT t2.id FROM nested_p t2 WHERE v.k <> 2) z ON z.id = p.id) ON p.id = q.m) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {2}, {3}, {4}},
+			},
+			{
+				Query:    "SELECT v.k FROM nested_o v WHERE 7 IN (SELECT q.j FROM (nested_p p JOIN (SELECT t2.id FROM nested_p t2 WHERE v.k <> 2) z ON z.id = p.id) RIGHT JOIN nested_q q ON p.id = q.m) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {2}, {3}, {4}},
+			},
+			{
+				Query:    "SELECT v.k FROM nested_o v WHERE 7 NOT IN (SELECT q.j FROM nested_q q LEFT JOIN (nested_p p JOIN (SELECT t2.id FROM nested_p t2 WHERE v.k <> 2) z ON z.id = p.id) ON p.id = q.m) ORDER BY v.k;",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "SELECT v.k FROM nested_o v WHERE 7 IN (SELECT q.j FROM (nested_q q JOIN (SELECT t2.id FROM nested_p t2 WHERE v.k <> 2) z ON z.id = q.m) LEFT JOIN nested_p p ON p.id = q.m) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {3}, {4}},
+			},
+		},
+	},
+	{
 		// https://github.com/dolthub/dolt/issues/10113
 		Name: "DELETE with NOT EXISTS subquery",
 		SetUpScript: []string{
