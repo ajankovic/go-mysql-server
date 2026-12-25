@@ -1790,6 +1790,57 @@ where x.k = b.ts / 10 order by 1, 2, 3`,
 
 var LateralJoinScriptTests = []ScriptTest{
 	{
+		// https://github.com/dolthub/dolt/issues/12846
+		Name: "left lateral join with a condition on the left table",
+		SetUpScript: []string{
+			"create table t (i int primary key, c int)",
+			"create table t1 (j int primary key)",
+			"insert into t values (1, 1), (2, 1), (3, 2)",
+			"insert into t1 values (1), (2), (4)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query: "select * from t left join lateral (select * from t1 where t.i = t1.j) as tt on t.i = 1 order by t.i",
+				Expected: []sql.Row{
+					{1, 1, 1},
+					{2, 1, nil},
+					{3, 2, nil},
+				},
+			},
+			{
+				Query: "select * from t left join lateral (select * from t1 where t.i = t1.j) as tt on t.c = 1 and tt.j > 1 order by t.i",
+				Expected: []sql.Row{
+					{1, 1, nil},
+					{2, 1, 2},
+					{3, 2, nil},
+				},
+			},
+			{
+				Query: "select t.i, jt.x from t left join json_table('[5]', '$[*]' columns (x int path '$')) as jt on t.i = 1 order by t.i",
+				Expected: []sql.Row{
+					{1, 5},
+					{2, nil},
+					{3, nil},
+				},
+			},
+			{
+				// A condition in the WHERE clause does remove rows.
+				Query: "select * from t left join lateral (select * from t1 where t.i = t1.j) as tt on true where t.c = 1 order by t.i",
+				Expected: []sql.Row{
+					{1, 1, 1},
+					{2, 1, 2},
+				},
+			},
+			{
+				// So does the condition of an inner join.
+				Query: "select * from t join lateral (select * from t1 where t.i = t1.j) as tt on t.i = 1",
+				Expected: []sql.Row{
+					{1, 1, 1},
+				},
+			},
+		},
+	},
+	{
 		Name: "basic lateral join test",
 		SetUpScript: []string{
 			"create table t (i int primary key)",

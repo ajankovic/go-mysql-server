@@ -55,7 +55,7 @@ func pushdownFiltersAboveTables(ctx *sql.Context, a *Analyzer, n sql.Node, scope
 		return updateFilterNode(ctx, a, node, child, childSame, filterExpressions, filters)
 	case *plan.JoinNode:
 		joinOp := node.JoinType()
-		isLeftOuterOrAnti := joinOp.IsLeftOuter() || joinOp.IsAnti()
+		isLeftOuterOrAnti := joinOp.IsLeftOuter() || joinOp == plan.JoinTypeLateralLeft || joinOp.IsAnti()
 		isFullOuterOrMerge := joinOp.IsMerge() || joinOp.IsFullOuter()
 
 		leftChild := node.Left()
