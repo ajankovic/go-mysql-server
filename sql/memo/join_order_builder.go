@@ -24,6 +24,7 @@ import (
 	"github.com/dolthub/go-mysql-server/sql"
 	"github.com/dolthub/go-mysql-server/sql/expression"
 	"github.com/dolthub/go-mysql-server/sql/plan"
+	"github.com/dolthub/go-mysql-server/sql/transform"
 )
 
 // joinOrderBuilder enumerates valid plans for a join tree.  We build the join
@@ -636,7 +637,7 @@ func (j *joinOrderBuilder) makeEdge(ctx *sql.Context, op *operator, filters ...s
 	// TODO: validate malformed join clauses like `ab join xy on a = u`
 	// prior to join planning, execBuilder currently throws getField errors
 	// for these
-	e.populateEdgeProps(ctx, j.vertexTableIds, j.edges)
+	e.populateEdgeProps(ctx, j.vertices, j.vertexTableIds, j.edges)
 	return e
 }
 
@@ -967,7 +968,7 @@ type edge struct {
 	tes vertexSet
 }
 
-func (e *edge) populateEdgeProps(ctx *sql.Context, tableIds []sql.TableId, edges []edge) {
+func (e *edge) populateEdgeProps(ctx *sql.Context, vertices []RelExpr, tableIds []sql.TableId, edges []edge) {
 	var tables sets.FastIntSet
 	var cols sql.ColSet
 	if len(e.filters) > 0 {
@@ -975,6 +976,15 @@ func (e *edge) populateEdgeProps(ctx *sql.Context, tableIds []sql.TableId, edges
 			eCols, eTabs, _ := getExprScalarProps(ctx, e)
 			cols = cols.Union(eCols)
 			tables = tables.Union(eTabs)
+		}
+	}
+
+	// A correlated subquery in a filter reads columns of the joined row, so their tables are required as well.
+	correlated := correlatedCols(ctx, e.filters)
+	cols = cols.Union(correlated)
+	for _, v := range vertices {
+		if rel, ok := v.(SourceRel); ok && rel.TableIdNode().Columns().Intersects(correlated) {
+			tables.Add(int(rel.TableIdNode().Id()))
 		}
 	}
 
@@ -990,6 +1000,20 @@ func (e *edge) populateEdgeProps(ctx *sql.Context, tableIds []sql.TableId, edges
 	// use CD-C to expand dependency sets for operators
 	// front load preventing applicable operators that would push crossjoins
 	e.calcTES(edges)
+}
+
+// correlatedCols returns the outer columns that the subqueries in |filters| read.
+func correlatedCols(ctx *sql.Context, filters []sql.Expression) sql.ColSet {
+	var cols sql.ColSet
+	for _, f := range filters {
+		transform.InspectExpr(ctx, f, func(ctx *sql.Context, e sql.Expression) bool {
+			if sq, ok := e.(*plan.Subquery); ok {
+				cols = cols.Union(sq.Correlated())
+			}
+			return false
+		})
+	}
+	return cols
 }
 
 func (e *edge) String() string {
