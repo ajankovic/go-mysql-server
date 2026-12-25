@@ -46,6 +46,21 @@ type queryBlock struct {
 	correlations *subquery
 }
 
+// enclosingSubqueries returns the subqueries between this query block and its
+// parent, the innermost first. There is more than one for a derived table in a
+// subquery, as in (SELECT * FROM (SELECT ...) t): the subquery's own query
+// block is not visible in the derived table and so is not its parent.
+func (q *queryBlock) enclosingSubqueries() []*subquery {
+	var subqueries []*subquery
+	for sq := q.correlations; sq != nil; sq = sq.parent {
+		if q.parent != nil && sq == q.parent.correlations {
+			break
+		}
+		subqueries = append(subqueries, sq)
+	}
+	return subqueries
+}
+
 // scope tracks relational dependencies necessary to type check expressions,
 // resolve name definitions, and build relational nodes.
 type scope struct {
@@ -176,7 +191,7 @@ func (s *scope) resolveColumn(db, table, col string, checkParent, chooseFirst bo
 		return scopeColumn{}, false
 	}
 
-	parent, correlations := s.parentForColumnResolution()
+	parent, enclosing := s.parentForColumnResolution()
 	if parent == nil {
 		return scopeColumn{}, false
 	}
@@ -185,8 +200,10 @@ func (s *scope) resolveColumn(db, table, col string, checkParent, chooseFirst bo
 		return scopeColumn{}, false
 	}
 
-	if correlations != nil {
-		correlations.addOutOfScope(c.id)
+	if len(enclosing) > 0 {
+		for _, sq := range enclosing {
+			sq.addOutOfScope(c.id)
+		}
 	} else if s.activeSubquery != nil {
 		s.activeSubquery.addOutOfScope(c.id)
 	}
@@ -256,15 +273,15 @@ func (s *scope) getTable(table string) sql.TableId {
 // projection and HAVING namespaces, since those are not valid for aggregation
 // argument resolution.
 // When lookup finds a column across that boundary, the caller adds its ID to
-// the returned subquery's correlated dependencies.
+// the returned subqueries' correlated dependencies.
 // A query without correlation tracking retains normal parent lookup.
 // A subquery with no visible parent query block terminates lookup.
-func (s *scope) parentForColumnResolution() (nextScope *scope, correlatedSubquery *subquery) {
+func (s *scope) parentForColumnResolution() (nextScope *scope, correlatedSubqueries []*subquery) {
 	if s.b == nil || s.queryBlock == nil || !s.b.isAggregateArgumentQuerySource(s) {
 		return s.parent, nil
 	}
 	if s.queryBlock.parent != nil {
-		return s.queryBlock.parent.source, s.queryBlock.correlations
+		return s.queryBlock.parent.source, s.queryBlock.enclosingSubqueries()
 	}
 	if s.queryBlock.correlations != nil {
 		// If the query has no visible parent query block, we can stop lookup here

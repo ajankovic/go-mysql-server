@@ -613,13 +613,17 @@ func (s *scope) addOuterColumnProjections(columns sql.ColSet) {
 	})
 }
 
-// correlatedColumnIDs returns a copy of this query block's
-// correlated column IDs, or an empty set when none are tracked.
-func (s *scope) correlatedColumnIDs() sql.ColSet {
-	if s.queryBlock == nil || s.queryBlock.correlations == nil {
-		return sql.ColSet{}
+// correlatedColumnIDs returns a copy of the correlated column IDs of each of
+// this query block's enclosingSubqueries, in their order.
+func (s *scope) correlatedColumnIDs() []sql.ColSet {
+	if s.queryBlock == nil {
+		return nil
 	}
-	return s.queryBlock.correlations.correlated.Copy()
+	var correlated []sql.ColSet
+	for _, sq := range s.queryBlock.enclosingSubqueries() {
+		correlated = append(correlated, sq.correlated.Copy())
+	}
+	return correlated
 }
 
 // replaceOuterAggregateDependencies records that this subquery reads an outer
@@ -634,12 +638,14 @@ func (s *scope) correlatedColumnIDs() sql.ColSet {
 // Earlier direct column references remain dependencies. This keeps grouping
 // validation from treating an aggregate input as an ungrouped direct reference.
 // It does nothing for a locally owned aggregate or when correlations are not tracked.
-func (s *scope) replaceOuterAggregateDependencies(owner *scope, correlationsBeforeBinding sql.ColSet, aggregateResultID sql.ColumnId) {
-	if s.queryBlock == nil || s.queryBlock.source == owner || s.queryBlock.correlations == nil {
+func (s *scope) replaceOuterAggregateDependencies(owner *scope, correlationsBeforeBinding []sql.ColSet, aggregateResultID sql.ColumnId) {
+	if s.queryBlock == nil || s.queryBlock.source == owner {
 		return
 	}
-	s.queryBlock.correlations.correlated = correlationsBeforeBinding
-	s.queryBlock.correlations.correlated.Add(aggregateResultID)
+	for i, sq := range s.queryBlock.enclosingSubqueries() {
+		sq.correlated = correlationsBeforeBinding[i]
+		sq.correlated.Add(aggregateResultID)
+	}
 }
 
 // buildJsonArrayStarAggregate builds a JSON_ARRAY(*) aggregate function
