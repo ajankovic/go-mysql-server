@@ -217,14 +217,17 @@ func (b *ExecBuilder) buildHashJoin(ctx *sql.Context, j *HashJoin, children ...s
 // nullRejectingHashKeys reports whether a NULL in any of j's hash keys means
 // the pair cannot join: every key is compared with = (not <=>), and the join
 // drops a pair whose condition is NULL rather than telling NULL apart from
-// false, as an anti join or a left join excluding nulls does.
+// false, as an anti join or a left join excluding nulls does. The filters that
+// are not keys do not matter, as they cannot make a condition with a NULL true.
 func nullRejectingHashKeys(j *HashJoin) bool {
-	if j.Op.IsExcludeNulls() || len(j.Filter) == 0 {
+	if j.Op.IsExcludeNulls() || len(j.LeftAttrs) == 0 {
 		return false
 	}
 	for _, f := range j.Filter {
-		if _, ok := f.(*expression.Equals); !ok {
-			return false
+		if eq, ok := f.(expression.Equality); ok && eq.RepresentsEquality() {
+			if _, ok := f.(*expression.Equals); !ok {
+				return false
+			}
 		}
 	}
 	return true

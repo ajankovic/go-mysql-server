@@ -2077,7 +2077,7 @@ order by
 			"                     └─ GroupBy\n" +
 			"                         ├─ select: COUNT(orders.o_orderkey:1), customer.c_custkey:0!null\n" +
 			"                         ├─ group: customer.c_custkey:0!null\n" +
-			"                         └─ LeftOuterJoin\n" +
+			"                         └─ LeftOuterHashJoin\n" +
 			"                             ├─ AND\n" +
 			"                             │   ├─ Eq\n" +
 			"                             │   │   ├─ customer.c_custkey:0!null\n" +
@@ -2089,11 +2089,14 @@ order by
 			"                             │   ├─ columns: [c_custkey]\n" +
 			"                             │   ├─ colSet: (1)\n" +
 			"                             │   └─ tableId: 1\n" +
-			"                             └─ Table\n" +
-			"                                 ├─ name: orders\n" +
-			"                                 ├─ columns: [o_orderkey o_custkey o_comment]\n" +
-			"                                 ├─ colSet: (9,10,17)\n" +
-			"                                 └─ tableId: 2\n" +
+			"                             └─ HashLookup\n" +
+			"                                 ├─ left-key: TUPLE(customer.c_custkey:0!null)\n" +
+			"                                 ├─ right-key: TUPLE(orders.o_custkey:1!null)\n" +
+			"                                 └─ Table\n" +
+			"                                     ├─ name: orders\n" +
+			"                                     ├─ columns: [o_orderkey o_custkey o_comment]\n" +
+			"                                     ├─ colSet: (9,10,17)\n" +
+			"                                     └─ tableId: 2\n" +
 			"",
 		ExpectedEstimates: "Project\n" +
 			" ├─ columns: [c_orders.c_count, count(1) as custdist]\n" +
@@ -2115,14 +2118,17 @@ order by
 			"                     └─ GroupBy\n" +
 			"                         ├─ select: COUNT(orders.o_orderkey), customer.c_custkey\n" +
 			"                         ├─ group: customer.c_custkey\n" +
-			"                         └─ LeftOuterJoin (estimated cost=1009999.000 rows=1250)\n" +
+			"                         └─ LeftOuterHashJoin (estimated cost=4022.500 rows=1250)\n" +
 			"                             ├─ ((customer.c_custkey = orders.o_custkey) AND (NOT(orders.o_comment LIKE '%special%requests%')))\n" +
 			"                             ├─ Table\n" +
 			"                             │   ├─ name: customer\n" +
 			"                             │   └─ columns: [c_custkey]\n" +
-			"                             └─ Table\n" +
-			"                                 ├─ name: orders\n" +
-			"                                 └─ columns: [o_orderkey o_custkey o_comment]\n" +
+			"                             └─ HashLookup\n" +
+			"                                 ├─ left-key: (customer.c_custkey)\n" +
+			"                                 ├─ right-key: (orders.o_custkey)\n" +
+			"                                 └─ Table\n" +
+			"                                     ├─ name: orders\n" +
+			"                                     └─ columns: [o_orderkey o_custkey o_comment]\n" +
 			"",
 		ExpectedAnalysis: "Project\n" +
 			" ├─ columns: [c_orders.c_count, count(1) as custdist]\n" +
@@ -2144,14 +2150,17 @@ order by
 			"                     └─ GroupBy\n" +
 			"                         ├─ select: COUNT(orders.o_orderkey), customer.c_custkey\n" +
 			"                         ├─ group: customer.c_custkey\n" +
-			"                         └─ LeftOuterJoin (estimated cost=1009999.000 rows=1250) (actual rows=0 loops=1)\n" +
+			"                         └─ LeftOuterHashJoin (estimated cost=4022.500 rows=1250) (actual rows=0 loops=1)\n" +
 			"                             ├─ ((customer.c_custkey = orders.o_custkey) AND (NOT(orders.o_comment LIKE '%special%requests%')))\n" +
 			"                             ├─ Table\n" +
 			"                             │   ├─ name: customer\n" +
 			"                             │   └─ columns: [c_custkey]\n" +
-			"                             └─ Table\n" +
-			"                                 ├─ name: orders\n" +
-			"                                 └─ columns: [o_orderkey o_custkey o_comment]\n" +
+			"                             └─ HashLookup\n" +
+			"                                 ├─ left-key: (customer.c_custkey)\n" +
+			"                                 ├─ right-key: (orders.o_custkey)\n" +
+			"                                 └─ Table\n" +
+			"                                     ├─ name: orders\n" +
+			"                                     └─ columns: [o_orderkey o_custkey o_comment]\n" +
 			"",
 	},
 	{

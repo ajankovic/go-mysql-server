@@ -55,6 +55,8 @@ func TestHashJoinRejectsNullKeysOnlyWhenEveryKeyIsEquals(t *testing.T) {
 		{"select /*+ HASH_JOIN(t1, t2) */ * from t1 join t2 on t1.k = t2.k and t1.i = t2.i", true, true},
 		{"select /*+ HASH_JOIN(t2, t1) */ * from t2 where k not in (select k from t1)", true, false},
 		{"select /*+ HASH_JOIN(t1, t2) */ * from t1 join t2 on t1.k <=> t2.k", false, false},
+		{"select /*+ HASH_JOIN(t1, t2) */ * from t1 join t2 on t1.k = t2.k and t1.i < t2.i", true, true},
+		{"select /*+ HASH_JOIN(t1, t2) */ * from t1 left join t2 on t1.k = t2.k and t1.i <=> t2.i", true, true},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
 			n, err := e.AnalyzeQuery(ctx, tc.query)

@@ -1106,12 +1106,21 @@ func addHashJoins(ctx *sql.Context, m *memo.Memo) error {
 
 		m.Tracer.Log("Considering hash join with %d filters", len(join.Filter))
 
+		// Filters that are not hash keys are tested on the rows that the lookup returns. That takes more than the lookup
+		// for a semi join, which is priced as if its first row matched, and for a join that excludes NULLs, which gets a
+		// row whose key differs when none has the same key.
+		canHaveResidual := !join.Op.IsSemi() && !join.Op.IsExcludeNulls()
+
 		var fromExpr, toExpr []sql.Expression
 		for _, f := range join.Filter {
 			eq, isEq := f.(expression.Equality)
 			if !isEq || !eq.RepresentsEquality() {
-				m.Tracer.Log("Filter %s: not an equality expression, skipping hash join", f)
-				return nil
+				if !canHaveResidual {
+					m.Tracer.Log("Filter %s: not an equality expression, skipping hash join", f)
+					return nil
+				}
+				m.Tracer.Log("Filter %s: not an equality expression, not a hash key", f)
+				continue
 			}
 			if satisfiesScalarRefs(ctx, eq.Left(), join.Left) &&
 				satisfiesScalarRefs(ctx, eq.Right(), join.Right) {
@@ -1125,8 +1134,14 @@ func addHashJoins(ctx *sql.Context, m *memo.Memo) error {
 				m.Tracer.Log("Filter %s: found a right->left hash key mapping", f)
 			} else {
 				m.Tracer.Log("Filter %s: does not satisfy scalar refs for hash join", f)
-				return nil
+				if !canHaveResidual {
+					return nil
+				}
 			}
+		}
+		if len(toExpr) == 0 {
+			m.Tracer.Log("Skipping hash join - no hash keys")
+			return nil
 		}
 		// Hash lookups cache their build side across recursive iterations, so
 		// none of its inputs may depend on the changing recursive working table.

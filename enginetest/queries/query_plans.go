@@ -25467,10 +25467,14 @@ order by x, y;
 	},
 	{
 		Query: `select * from comp_index_t0 a join comp_index_t0 b join comp_index_t0 c on a.v2 = b.pk and b.v2 = c.pk and c.v2 = 5`,
-		ExpectedPlan: "LookupJoin\n" +
-			" ├─ Eq\n" +
-			" │   ├─ a.v2:2\n" +
-			" │   └─ b.pk:3!null\n" +
+		ExpectedPlan: "HashJoin\n" +
+			" ├─ AND\n" +
+			" │   ├─ Eq\n" +
+			" │   │   ├─ a.v2:2\n" +
+			" │   │   └─ b.pk:3!null\n" +
+			" │   └─ Eq\n" +
+			" │       ├─ b.v2:5\n" +
+			" │       └─ c.pk:6!null\n" +
 			" ├─ HashJoin\n" +
 			" │   ├─ Eq\n" +
 			" │   │   ├─ a.v2:2\n" +
@@ -25489,22 +25493,22 @@ order by x, y;
 			" │               ├─ columns: [pk v1 v2]\n" +
 			" │               ├─ colSet: (4-6)\n" +
 			" │               └─ tableId: 2\n" +
-			" └─ Filter\n" +
-			"     ├─ Eq\n" +
-			"     │   ├─ c.v2:2\n" +
-			"     │   └─ 5 (bigint)\n" +
-			"     └─ TableAlias(c)\n" +
-			"         └─ IndexedTableAccess(comp_index_t0)\n" +
-			"             ├─ index: [comp_index_t0.pk]\n" +
-			"             ├─ keys: [b.v2:5]\n" +
-			"             ├─ colSet: (7-9)\n" +
-			"             ├─ tableId: 3\n" +
+			" └─ HashLookup\n" +
+			"     ├─ left-key: TUPLE(b.v2:5)\n" +
+			"     ├─ right-key: TUPLE(c.pk:0!null)\n" +
+			"     └─ Filter\n" +
+			"         ├─ Eq\n" +
+			"         │   ├─ c.v2:2\n" +
+			"         │   └─ 5 (bigint)\n" +
+			"         └─ TableAlias(c)\n" +
 			"             └─ Table\n" +
 			"                 ├─ name: comp_index_t0\n" +
-			"                 └─ columns: [pk v1 v2]\n" +
+			"                 ├─ columns: [pk v1 v2]\n" +
+			"                 ├─ colSet: (7-9)\n" +
+			"                 └─ tableId: 3\n" +
 			"",
-		ExpectedEstimates: "LookupJoin (estimated cost=418.599 rows=126)\n" +
-			" ├─ (a.v2 = b.pk)\n" +
+		ExpectedEstimates: "HashJoin (estimated cost=383.520 rows=126)\n" +
+			" ├─ ((a.v2 = b.pk) AND (b.v2 = c.pk))\n" +
 			" ├─ HashJoin (estimated cost=406.270 rows=126)\n" +
 			" │   ├─ (a.v2 = b.pk)\n" +
 			" │   ├─ TableAlias(a)\n" +
@@ -25518,16 +25522,18 @@ order by x, y;
 			" │           └─ Table\n" +
 			" │               ├─ name: comp_index_t0\n" +
 			" │               └─ columns: [pk v1 v2]\n" +
-			" └─ Filter\n" +
-			"     ├─ (c.v2 = 5)\n" +
-			"     └─ TableAlias(c)\n" +
-			"         └─ IndexedTableAccess(comp_index_t0)\n" +
-			"             ├─ index: [comp_index_t0.pk]\n" +
-			"             ├─ columns: [pk v1 v2]\n" +
-			"             └─ keys: b.v2\n" +
+			" └─ HashLookup\n" +
+			"     ├─ left-key: (b.v2)\n" +
+			"     ├─ right-key: (c.pk)\n" +
+			"     └─ Filter\n" +
+			"         ├─ (c.v2 = 5)\n" +
+			"         └─ TableAlias(c)\n" +
+			"             └─ Table\n" +
+			"                 ├─ name: comp_index_t0\n" +
+			"                 └─ columns: [pk v1 v2]\n" +
 			"",
-		ExpectedAnalysis: "LookupJoin (estimated cost=418.599 rows=126) (actual rows=0 loops=1)\n" +
-			" ├─ (a.v2 = b.pk)\n" +
+		ExpectedAnalysis: "HashJoin (estimated cost=383.520 rows=126) (actual rows=0 loops=1)\n" +
+			" ├─ ((a.v2 = b.pk) AND (b.v2 = c.pk))\n" +
 			" ├─ HashJoin (estimated cost=406.270 rows=126) (actual rows=101 loops=1)\n" +
 			" │   ├─ (a.v2 = b.pk)\n" +
 			" │   ├─ TableAlias(a)\n" +
@@ -25541,13 +25547,15 @@ order by x, y;
 			" │           └─ Table\n" +
 			" │               ├─ name: comp_index_t0\n" +
 			" │               └─ columns: [pk v1 v2]\n" +
-			" └─ Filter\n" +
-			"     ├─ (c.v2 = 5)\n" +
-			"     └─ TableAlias(c)\n" +
-			"         └─ IndexedTableAccess(comp_index_t0)\n" +
-			"             ├─ index: [comp_index_t0.pk]\n" +
-			"             ├─ columns: [pk v1 v2]\n" +
-			"             └─ keys: b.v2\n" +
+			" └─ HashLookup\n" +
+			"     ├─ left-key: (b.v2)\n" +
+			"     ├─ right-key: (c.pk)\n" +
+			"     └─ Filter\n" +
+			"         ├─ (c.v2 = 5)\n" +
+			"         └─ TableAlias(c)\n" +
+			"             └─ Table\n" +
+			"                 ├─ name: comp_index_t0\n" +
+			"                 └─ columns: [pk v1 v2]\n" +
 			"",
 	},
 	{
