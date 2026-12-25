@@ -26,12 +26,7 @@ func hoistOutOfScopeFilters(ctx *sql.Context, a *Analyzer, n sql.Node, scope *pl
 	default:
 	}
 
-	inCorr := sql.ColSet{}
-	if sq, ok := n.(*plan.SubqueryAlias); ok {
-		inCorr = sq.Correlated
-	}
-
-	ret, same, filters, err := recurseSubqueryForOuterFilters(ctx, n, a, inCorr)
+	ret, same, filters, err := recurseSubqueryForOuterFilters(ctx, n, a, sql.ColSet{})
 	if len(filters) != 0 {
 		return n, transform.SameTree, fmt.Errorf("rule 'hoistOutOfScopeFilters' tried to hoist filters above root node")
 	}
@@ -60,6 +55,12 @@ func recurseSubqueryForOuterFilters(ctx *sql.Context, n sql.Node, a *Analyzer, c
 			// Filters cannot be hoisted out of a join child whose rows are not preserved, such as the right side of a
 			// LEFT JOIN LATERAL, because they would then remove rows from the other side of the join
 			if j, ok := c.Parent.(*plan.JoinNode); ok && len(hoisted) > 0 && !j.Op.IsPreservedTable(c.ChildNum) {
+				newQ = plan.NewFilter(ctx, expression.JoinAnd(hoisted...), newQ)
+				hoisted = nil
+			}
+			// Filters stay in a subquery that is not within another one here. That other one may exist and not be visible, as
+			// when |n| is one side of a set operation.
+			if len(hoisted) > 0 && corr.Empty() {
 				newQ = plan.NewFilter(ctx, expression.JoinAnd(hoisted...), newQ)
 				hoisted = nil
 			}
