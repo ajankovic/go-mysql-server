@@ -139,8 +139,13 @@ func (p *relProps) populateFds(ctx *sql.Context) {
 		switch {
 		case jp.Op.IsCross():
 			fds = sql.NewCrossJoinFDs(jp.Left.RelProps.FuncDeps(ctx), jp.Right.RelProps.FuncDeps(ctx))
-		case jp.Op.IsLeftOuter():
+		case jp.Op.IsLeftOuter() || jp.Op == plan.JoinTypeLateralLeft:
 			fds = sql.NewLeftJoinFDs(jp.Left.RelProps.FuncDeps(ctx), jp.Right.RelProps.FuncDeps(ctx), getEquivs(jp.Filter))
+		case jp.Op.IsFullOuter():
+			fds = sql.NewFullJoinFDs(jp.Left.RelProps.FuncDeps(ctx), jp.Right.RelProps.FuncDeps(ctx))
+		case jp.Op.IsAnti():
+			// An anti join returns the rows of its left input that have no match, so its filters don't hold for them.
+			fds = jp.Left.RelProps.FuncDeps(ctx)
 		default:
 			fds = sql.NewInnerJoinFDs(jp.Left.RelProps.FuncDeps(ctx), jp.Right.RelProps.FuncDeps(ctx), getEquivs(jp.Filter))
 		}

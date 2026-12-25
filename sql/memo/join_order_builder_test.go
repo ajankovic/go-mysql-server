@@ -711,6 +711,50 @@ func TestEnsureClosure(t *testing.T) {
 					""), // (A)B x (C)
 			},
 		},
+		{
+			// The rows of an anti join don't match its filters, so a.x = b.x does not follow from them.
+			name: "anti join equivalence doesn't hold",
+			in: plan.NewAntiJoinIncludingNulls(
+				ctx,
+				plan.NewInnerJoin(
+					ctx,
+					tableNode(db, "a"),
+					tableNode(db, "b"),
+					newEq("a.y = b.y"),
+				),
+				tableNode(db, "c"),
+				expression.NewAnd(newEq("c.x = a.x"), newEq("c.x = b.x")),
+			),
+		},
+		{
+			name: "full join equivalence doesn't hold",
+			in: plan.NewInnerJoin(
+				ctx,
+				plan.NewFullOuterJoin(
+					ctx,
+					tableNode(db, "a"),
+					tableNode(db, "b"),
+					newEq("a.x = b.x"),
+				),
+				tableNode(db, "c"),
+				newEq("c.x = a.x"),
+			),
+		},
+		{
+			name: "lateral left join equivalence doesn't hold",
+			in: plan.NewInnerJoin(
+				ctx,
+				plan.NewJoin(
+					ctx,
+					tableNode(db, "a"),
+					tableNode(db, "b"),
+					plan.JoinTypeLateralLeft,
+					newEq("a.x = b.x"),
+				),
+				tableNode(db, "c"),
+				newEq("c.x = a.x"),
+			),
+		},
 	}
 
 	for _, tt := range tests {
@@ -721,7 +765,7 @@ func TestEnsureClosure(t *testing.T) {
 			beforeLen := len(b.edges)
 			b.ensureClosure(ctx, b.m.Root())
 			newEdges := b.edges[beforeLen:]
-			edgesEq(t, tt.expEdges, newEdges)
+			require.True(t, edgesEq(t, tt.expEdges, newEdges), "expected %d edges, got %d", len(tt.expEdges), len(newEdges))
 		})
 	}
 }
