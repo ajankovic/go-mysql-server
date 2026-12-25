@@ -220,6 +220,62 @@ var DefaultJoinOpTests = []joinOpTest{
 		},
 	},
 	{
+		name: "FULL OUTER JOIN with a join on its right side",
+		setup: [][]string{
+			{
+				"CREATE TABLE a (id INT, x INT);",
+				"CREATE TABLE b (id INT, x INT);",
+				"CREATE TABLE c (id INT, x INT);",
+				"CREATE TABLE e (x INT);",
+				"INSERT INTO a VALUES (1, 1), (2, 2);",
+				"INSERT INTO b VALUES (1, 1), (2, 3), (3, 4);",
+				"INSERT INTO c VALUES (1, 1), (2, 3), (3, 5);",
+			},
+		},
+		tests: []JoinOpTests{
+			{
+				Query:    "SELECT a.id, b.id, c.id FROM a FULL OUTER JOIN (b JOIN c ON b.x = c.x) ON a.x = b.x",
+				Expected: []sql.Row{{1, 1, 1}, {2, nil, nil}, {nil, 2, 2}},
+			},
+			{
+				Query:    "SELECT a.id, b.id, c.id FROM a FULL OUTER JOIN (b LEFT JOIN c ON b.x = c.x) ON a.x = b.x",
+				Expected: []sql.Row{{1, 1, 1}, {2, nil, nil}, {nil, 2, 2}, {nil, 3, nil}},
+			},
+			{
+				Query:    "SELECT a.id, b.id, c.id FROM a FULL OUTER JOIN (b FULL OUTER JOIN c ON b.x = c.x) ON a.x = b.x",
+				Expected: []sql.Row{{1, 1, 1}, {2, nil, nil}, {nil, 2, 2}, {nil, 3, nil}, {nil, nil, 3}},
+			},
+			{
+				Query:    "SELECT e.x, b.id, c.id FROM e FULL OUTER JOIN (b JOIN c ON b.x = c.x) ON e.x = b.x",
+				Expected: []sql.Row{{nil, 1, 1}, {nil, 2, 2}},
+			},
+			{
+				Query:    "SELECT a.id, (SELECT COUNT(b.id) FROM e FULL OUTER JOIN (b JOIN c ON b.x = c.x AND b.x > a.x) ON e.x = b.x) FROM a",
+				Expected: []sql.Row{{1, 1}, {2, 1}},
+			},
+		},
+	},
+	{
+		// https://github.com/dolthub/dolt/issues/13029
+		name: "FULL OUTER JOIN with a FULL OUTER JOIN on its right side",
+		setup: [][]string{
+			{
+				"CREATE TABLE t0 (c0 INT);",
+				"CREATE TABLE t1 (c0 INT, c1 INT);",
+				"CREATE TABLE t2 (c0 INT, c1 INT);",
+				"INSERT INTO t0 VALUES (0);",
+				"INSERT INTO t1 VALUES (1, 1);",
+				"INSERT INTO t2 VALUES (NULL, 2);",
+			},
+		},
+		tests: []JoinOpTests{
+			{
+				Query:    "SELECT * FROM t0 FULL OUTER JOIN (t1 FULL OUTER JOIN t2 ON t1.c1 IS NOT NULL) ON TRUE",
+				Expected: []sql.Row{{0, 1, 1, nil, 2}},
+			},
+		},
+	},
+	{
 		// https://github.com/dolthub/dolt/issues/9807
 		name: "FULL OUTER JOIN with empty tables",
 		setup: [][]string{
