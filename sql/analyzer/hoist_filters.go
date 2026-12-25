@@ -69,6 +69,14 @@ func recurseSubqueryForOuterFilters(ctx *sql.Context, n sql.Node, a *Analyzer, c
 			newCorr := correlatedAfterHoist(ctx, sq.Correlated, hoisted, newQ)
 			return sq.WithChild(newQ).WithCorrelated(newCorr), transform.NewTree, nil
 		}
+		if gb, ok := n.(*plan.GroupBy); ok && len(gb.GroupByExprs) == 0 && len(hoistFilters) > 0 {
+			// An aggregate without grouping expressions returns one row even when its input is empty, so a filter on its
+			// input does not decide whether the subquery returns a row and cannot be hoisted past it
+			filter := plan.NewFilter(ctx, expression.JoinAnd(hoistFilters...), gb.Child)
+			hoistFilters = nil
+			ret, err := gb.WithChildren(ctx, filter)
+			return ret, transform.NewTree, err
+		}
 		f, _ := n.(*plan.Filter)
 		if f == nil {
 			return n, transform.SameTree, nil
