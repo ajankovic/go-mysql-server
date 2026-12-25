@@ -1093,7 +1093,7 @@ func TestCostedIndexScanStatisticsDatabase(t *testing.T) {
 
 	checkRows := func(t *testing.T, expected uint64) {
 		t.Helper()
-		_, stat, _, err := getCostedIndexScan(ctx, provider, cat, resolved, []sql.Index{idx},
+		_, stat, _, err := getCostedIndexScan(ctx, provider, cat, resolved, 0, []sql.Index{idx},
 			[]sql.Expression{filter}, &sql.QueryFlags{}, func() bool { return false })
 		require.NoError(t, err)
 		require.NotNil(t, stat)
