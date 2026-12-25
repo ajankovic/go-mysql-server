@@ -356,15 +356,40 @@ func (j *joinOrderBuilder) buildSingleLookupPlan(ctx *sql.Context) bool {
 // join tree.
 func (j *joinOrderBuilder) ensureClosure(ctx *sql.Context, grp *ExprGroup) {
 	fds := grp.RelProps.FuncDeps(ctx)
+	nullRejecting := j.nullRejectingEquivs()
 	for _, set := range fds.Equiv().Sets() {
 		for col1, hasNext1 := set.Next(1); hasNext1; col1, hasNext1 = set.Next(col1 + 1) {
 			for col2, hasNext2 := set.Next(col1 + 1); hasNext2; col2, hasNext2 = set.Next(col2 + 1) {
 				if !j.hasEqEdge(col1, col2) {
-					j.makeTransitiveEdge(ctx, col1, col2)
+					// Columns that are only equivalent through <=> can both be NULL.
+					nullSafe := !nullRejecting.EquivalenceClosure(sql.NewColSet(col1)).Contains(col2)
+					j.makeTransitiveEdge(ctx, col1, col2, nullSafe)
 				}
 			}
 		}
 	}
+}
+
+// nullRejectingEquivs returns the column equivalencies that follow from the = conditions of the joins alone, without the
+// <=> conditions. Neither of two such columns is NULL in a row that the joins return.
+func (j *joinOrderBuilder) nullRejectingEquivs() *sql.FuncDepSet {
+	fds := &sql.FuncDepSet{}
+	for i := range j.edges {
+		e := &j.edges[i]
+		if !e.op.joinType.IsInner() && !e.op.joinType.IsSemi() {
+			// The rows of the other joins do not have to satisfy the join condition.
+			continue
+		}
+		for _, f := range e.filters {
+			if isNullSafeEquals(f) {
+				continue
+			}
+			for _, eq := range getEquivs([]sql.Expression{f}) {
+				fds.AddEquiv(eq[0], eq[1])
+			}
+		}
+	}
+	return fds
 }
 
 // hasEqEdge returns true if the inner edges include a direct equality between
@@ -422,8 +447,9 @@ func (j *joinOrderBuilder) findVertexFromGroup(grp GroupId) vertexIndex {
 }
 
 // makeTransitiveEdge constructs a new join tree edge and memo group
-// on an equality filter between two columns.
-func (j *joinOrderBuilder) makeTransitiveEdge(ctx *sql.Context, col1, col2 sql.ColumnId) {
+// on an equality filter between two columns. The filter is <=> if
+// |nullSafe| is true and = otherwise.
+func (j *joinOrderBuilder) makeTransitiveEdge(ctx *sql.Context, col1, col2 sql.ColumnId, nullSafe bool) {
 	j.m.Tracer.PushDebugContext("makeTransitiveEdge")
 	defer j.m.Tracer.PopDebugContext()
 
@@ -475,7 +501,10 @@ func (j *joinOrderBuilder) makeTransitiveEdge(ctx *sql.Context, col1, col2 sql.C
 		return
 	}
 
-	eq := expression.NewEquals(gf1, gf2)
+	var eq sql.Expression = expression.NewEquals(gf1, gf2)
+	if nullSafe {
+		eq = expression.NewNullSafeEquals(gf1, gf2)
+	}
 	j.m.Tracer.Log("adding edge %s", eq)
 	e := j.makeEdge(ctx, op, eq)
 	e.transitive = true
@@ -777,21 +806,38 @@ func (j *joinOrderBuilder) addPlans(ctx *sql.Context, s1, s2 vertexSet) {
 }
 
 // filtersAreImplied returns true if every filter in |unapplied| is an equality between columns that are already
-// equivalent in a join between |s1| and |s2| that applies |applied|.
+// equivalent in a join between |s1| and |s2| that applies |applied|. Columns can be equivalent through <=> and both be
+// NULL, which = does not accept, so = is only implied if |applied| has a = on one of the equivalent columns.
 func (j *joinOrderBuilder) filtersAreImplied(ctx *sql.Context, s1, s2 vertexSet, applied, unapplied []sql.Expression) bool {
 	fds := &sql.FuncDepSet{}
 	fds.AddEquivSets(j.plans[s1].RelProps.FuncDeps(ctx))
 	fds.AddEquivSets(j.plans[s2].RelProps.FuncDeps(ctx))
-	for _, eq := range getEquivs(applied) {
-		fds.AddEquiv(eq[0], eq[1])
+	var notNull sql.ColSet
+	for _, f := range applied {
+		for _, eq := range getEquivs([]sql.Expression{f}) {
+			fds.AddEquiv(eq[0], eq[1])
+			if !isNullSafeEquals(f) {
+				notNull.Add(eq[0])
+			}
+		}
 	}
 	for _, f := range unapplied {
 		eqs := getEquivs([]sql.Expression{f})
-		if len(eqs) != 1 || !fds.EquivalenceClosure(sql.NewColSet(eqs[0][0])).Contains(eqs[0][1]) {
+		if len(eqs) != 1 {
+			return false
+		}
+		cols := fds.EquivalenceClosure(sql.NewColSet(eqs[0][0]))
+		if !cols.Contains(eqs[0][1]) || !isNullSafeEquals(f) && !cols.Intersects(notNull) {
 			return false
 		}
 	}
 	return true
+}
+
+// isNullSafeEquals returns true if |e| is a <=> comparison.
+func isNullSafeEquals(e sql.Expression) bool {
+	_, ok := e.(*expression.NullSafeEquals)
+	return ok
 }
 
 func (j *joinOrderBuilder) addJoin(ctx *sql.Context, op plan.JoinType, s1, s2 vertexSet, joinFilter, selFilters []sql.Expression, isRedundant bool) {
