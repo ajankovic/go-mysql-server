@@ -17,6 +17,7 @@ package rowexec
 import (
 	"errors"
 	"io"
+	"slices"
 
 	"github.com/dolthub/go-mysql-server/sql/plan"
 
@@ -240,7 +241,7 @@ func (i *mergeJoinIter) Next(ctx *sql.Context) (sql.Row, error) {
 			}
 		case msRejectNull:
 			left, _ := i.cmp.Left().Eval(ctx, i.fullRow)
-			if left == nil {
+			if hasNull(left) {
 				if i.typ.IsLeftOuter() && !i.leftMatched {
 					ret = i.copyReturnRow()
 					nextState = msRetLeft
@@ -311,6 +312,15 @@ func (i *mergeJoinIter) Next(ctx *sql.Context) (sql.Row, error) {
 			return ret, nil
 		}
 	}
+}
+
+// hasNull returns whether a side of a merge join's comparison, which is a tuple when the join compares several columns,
+// is or contains NULL.
+func hasNull(key interface{}) bool {
+	if tuple, ok := key.([]interface{}); ok {
+		return slices.Contains(tuple, nil)
+	}
+	return key == nil
 }
 
 func (i *mergeJoinIter) copyReturnRow() sql.Row {
