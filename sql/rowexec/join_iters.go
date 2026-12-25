@@ -557,8 +557,11 @@ func (i *fullJoinIter) Next(ctx *sql.Context) (sql.Row, error) {
 	for {
 		if i.secondaryRowIter == nil {
 			// Phase 2 of FULL OUTER JOIN: return unmatched right rows as (null, rightRow).
-			// Use parentRow instead of leftRow since leftRow is nil when left side is empty.
-			iter, err := i.builder.Build(ctx, i.secondaryProvider, i.parentRow)
+			// The left row is all NULL here, but it has to be there: the right side finds its own columns after it.
+			// This can't use primaryRow, which is nil when the left side is empty.
+			nullPrimaryRow := make(sql.Row, i.parentLen+i.leftLen)
+			copy(nullPrimaryRow, i.parentRow)
+			iter, err := i.builder.Build(ctx, i.secondaryProvider, nullPrimaryRow)
 			if err != nil {
 				return nil, err
 			}
