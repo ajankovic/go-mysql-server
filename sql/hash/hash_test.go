@@ -94,6 +94,17 @@ func TestHashOfDecimals(t *testing.T) {
 	}
 }
 
+func TestHashOfBooleans(t *testing.T) {
+	ctx := sql.NewEmptyContext()
+	for value, number := range map[bool]int8{true: 1, false: 0} {
+		boolHash, err := HashOf(ctx, nil, sql.NewRow(value))
+		require.NoError(t, err)
+		numberHash, err := HashOf(ctx, nil, sql.NewRow(number))
+		require.NoError(t, err)
+		require.Equal(t, numberHash, boolHash)
+	}
+}
+
 func TestHashOfNegativeZero(t *testing.T) {
 	dec, _, _ := apd.NewFromString("0.000")
 	dec.Negative = true
