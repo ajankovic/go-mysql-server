@@ -16,6 +16,7 @@ package analyzer
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/dolthub/go-mysql-server/sql"
@@ -135,6 +136,7 @@ func getOuterScopeIndexes(
 
 	var indexes map[string]sql.Index
 	var exprsByTable joinExpressionsByTable
+	var nullComplemented map[string]struct{}
 
 	var err error
 	transform.InspectWithOpaque(ctx, node, func(ctx *sql.Context, node sql.Node) bool {
@@ -152,6 +154,7 @@ func getOuterScopeIndexes(
 			if err != nil {
 				return false
 			}
+			nullComplemented = nullComplementedTables(node.Child)
 		}
 
 		return true
@@ -176,6 +179,11 @@ func getOuterScopeIndexes(
 			if keyExpr == nil {
 				continue
 			}
+			// A lookup hides the table's other rows from the outer join, which then returns NULLs in their place. The
+			// filter removes those rows again, unless <=> is all it compares the table's columns with.
+			if _, ok := nullComplemented[strings.ToLower(table)]; ok && !slices.Contains(nullmask, false) {
+				continue
+			}
 
 			lookups = append(lookups, subqueryIndexLookup{
 				table:    table,
@@ -187,6 +195,29 @@ func getOuterScopeIndexes(
 	}
 
 	return lookups, nil
+}
+
+// nullComplementedTables returns the lower case names of the tables under |n| whose columns an outer join can return as
+// NULLs for a row without a match.
+func nullComplementedTables(n sql.Node) map[string]struct{} {
+	tables := make(map[string]struct{})
+	var visit func(n sql.Node, complemented bool)
+	visit = func(n sql.Node, complemented bool) {
+		if j, ok := n.(*plan.JoinNode); ok {
+			left, right := j.Op.NullComplementedSides()
+			visit(j.Left(), complemented || left)
+			visit(j.Right(), complemented || right)
+			return
+		}
+		if t, ok := n.(sql.NameableNode); ok && complemented {
+			tables[strings.ToLower(t.Name())] = struct{}{}
+		}
+		for _, child := range n.Children() {
+			visit(child, complemented)
+		}
+	}
+	visit(n, false)
+	return tables
 }
 
 // createIndexKeyExpr returns a slice of expressions to be used when creating an index lookup key for the table given.

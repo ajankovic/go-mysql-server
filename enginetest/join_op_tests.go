@@ -919,6 +919,48 @@ var DefaultJoinOpTests = []joinOpTest{
 		},
 	},
 	{
+		name: "subquery that compares the nullable side of an outer join with the outer row",
+		setup: [][]string{
+			setup.MydbData[0],
+			{
+				"CREATE TABLE x (id INT PRIMARY KEY, a INT);",
+				"CREATE TABLE u (id INT PRIMARY KEY, a INT, b INT);",
+				"CREATE TABLE s (a INT, c INT);",
+				"INSERT INTO x VALUES (1, NULL), (2, 5), (3, 6);",
+				"INSERT INTO u VALUES (1, 5, 1), (2, 6, 2), (3, 7, 3);",
+				"INSERT INTO s VALUES (5, 5), (6, NULL), (8, 8);",
+				"CREATE INDEX s_a ON s (a);",
+				"CREATE INDEX s_c ON s (c);",
+			},
+		},
+		tests: []JoinOpTests{
+			{
+				Query:    "SELECT x.id FROM x WHERE x.id NOT IN (SELECT u.b FROM u LEFT JOIN s ON s.a = u.a WHERE s.a <=> x.a)",
+				Expected: []sql.Row{{1}, {2}, {3}},
+			},
+			{
+				Query:    "SELECT x.id, (SELECT COUNT(*) FROM u LEFT JOIN s ON s.a = u.a WHERE s.a <=> x.a) FROM x",
+				Expected: []sql.Row{{1, 1}, {2, 1}, {3, 1}},
+			},
+			{
+				Query:    "SELECT x.id, (SELECT COUNT(*) FROM s RIGHT JOIN u ON s.a = u.a WHERE s.a <=> x.a) FROM x",
+				Expected: []sql.Row{{1, 1}, {2, 1}, {3, 1}},
+			},
+			{
+				Query:    "SELECT x.id, (SELECT COUNT(*) FROM u LEFT JOIN s ON s.a = u.a WHERE s.c <=> x.a) FROM x",
+				Expected: []sql.Row{{1, 2}, {2, 1}, {3, 0}},
+			},
+			{
+				Query:    "SELECT x.id, (SELECT COUNT(*) FROM u LEFT JOIN s ON s.a = u.a WHERE s.a = x.a) FROM x",
+				Expected: []sql.Row{{1, 0}, {2, 1}, {3, 1}},
+			},
+			{
+				Query:    "SELECT x.id, (SELECT COUNT(*) FROM s LEFT JOIN u ON s.a = u.a WHERE s.a <=> x.a) FROM x",
+				Expected: []sql.Row{{1, 0}, {2, 1}, {3, 1}},
+			},
+		},
+	},
+	{
 		name: "redundant keyless index",
 		setup: [][]string{
 			setup.MydbData[0],
