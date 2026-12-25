@@ -249,6 +249,60 @@ var SubqueriesScriptTests = []ScriptTest{
 		},
 	},
 	{
+		Name: "filters on outer columns stay in their side of a set operation",
+		SetUpScript: []string{
+			"CREATE TABLE setop_o (k INT PRIMARY KEY, a INT, b INT);",
+			"CREATE TABLE setop_p (id INT PRIMARY KEY, x INT, y INT);",
+			"CREATE TABLE setop_q (j INT PRIMARY KEY, m INT);",
+			"INSERT INTO setop_o VALUES (1, 10, 20), (2, 11, 21), (3, 12, 22), (4, 20, 40);",
+			"INSERT INTO setop_p VALUES (100, 200, 11), (101, 201, 10);",
+			"INSERT INTO setop_q VALUES (1, 100), (2, 101), (7, 100);",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "SELECT v.k FROM setop_o v WHERE v.a IN (SELECT * FROM (SELECT t2.y FROM setop_p t2 WHERE v.k <> 1) z UNION SELECT 12) ORDER BY v.k;",
+				Expected: []sql.Row{{2}, {3}},
+			},
+			{
+				Query:    "SELECT v.k FROM setop_o v WHERE v.a IN (SELECT z.y + 1 FROM (SELECT v.a AS y FROM setop_p t2 WHERE v.k <> 2) z UNION ALL SELECT 11) ORDER BY v.k;",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				Query:    "SELECT v.k FROM setop_o v WHERE v.a NOT IN (SELECT 20 UNION SELECT * FROM (SELECT v.a AS y FROM setop_p t2 WHERE v.k <> 2) z) ORDER BY v.k;",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				Query:    "SELECT v.k FROM setop_o v WHERE EXISTS (SELECT * FROM (SELECT 1 FROM setop_p t2 WHERE v.k <> 2) z UNION SELECT 1 FROM setop_q q WHERE q.j = 77) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {3}, {4}},
+			},
+			{
+				Query:    "SELECT v.k FROM setop_o v WHERE EXISTS (SELECT * FROM (SELECT * FROM setop_p t2 WHERE v.k <> 2) z INTERSECT SELECT * FROM (SELECT * FROM setop_p t3 WHERE v.k <> 3) y) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {4}},
+			},
+			{
+				Query:    "SELECT v.k FROM setop_o v WHERE v.a IN (SELECT * FROM (SELECT * FROM (SELECT t2.y FROM setop_p t2 WHERE v.k <> 1) y UNION SELECT 12) z) ORDER BY v.k;",
+				Expected: []sql.Row{{2}, {3}},
+			},
+			{
+				Query:    "SELECT v.k FROM setop_o v WHERE NOT EXISTS (SELECT 1 FROM setop_p t2 WHERE t2.id = v.k + 99 UNION SELECT 1 FROM setop_q q WHERE q.j = 77) ORDER BY v.k;",
+				Expected: []sql.Row{{3}, {4}},
+			},
+			{
+				Query:    "SELECT v.k FROM setop_o v WHERE NOT EXISTS (SELECT 1 FROM setop_p t2 WHERE t2.id = v.k + 99 UNION ALL SELECT 1 FROM setop_q q WHERE q.j = v.k + 4) ORDER BY v.k;",
+				Expected: []sql.Row{{4}},
+			},
+			{
+				Query:    "SELECT v.k FROM setop_o v WHERE EXISTS (SELECT 1 FROM setop_p t1 JOIN (SELECT t2.y FROM setop_p t2 UNION ALL SELECT z.m FROM (SELECT q.m FROM setop_q q WHERE v.k <> 2) z) u ON u.y = t1.id) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {3}, {4}},
+			},
+			{
+				// The subquery is known to be empty
+				Query:    "SELECT v.k FROM setop_o v WHERE NOT EXISTS (SELECT 1 FROM setop_p t1 JOIN setop_q q ON 1 = 0 WHERE t1.y = v.a) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {2}, {3}, {4}},
+			},
+		},
+	},
+	{
 		// https://github.com/dolthub/doltgresql/issues/4170
 		Name: "lateral derived table projecting outer columns with EXISTS and NOT EXISTS",
 		SetUpScript: []string{

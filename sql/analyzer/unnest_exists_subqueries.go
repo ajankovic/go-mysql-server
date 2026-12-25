@@ -166,6 +166,13 @@ func unnestExistSubqueries(ctx *sql.Context, scope *plan.Scope, a *Analyzer, fil
 			continue
 		}
 
+		// The sides of a set operation cannot read the row on the left of a join, so one that is correlated is evaluated
+		// for each row instead.
+		if hasCorrelatedSetOp(ctx, s.inner, sq.Correlated()) {
+			retFilters = append(retFilters, f)
+			continue
+		}
+
 		// recurse
 		if s.inner != nil {
 			s.inner, _, err = unnestSelectExistsHelper(ctx, scope.NewScopeFromSubqueryExpression(filter, sq.Correlated()), a, s.inner, aliasDisambig, qFlags)
@@ -264,6 +271,23 @@ func referencesOuterScope(ctx *sql.Context, filters []sql.Expression, scope *pla
 		}
 	}
 	return false
+}
+
+// hasCorrelatedSetOp returns whether |n| contains a set operation, on its own or in a derived table, that reads a column
+// in |corr|.
+func hasCorrelatedSetOp(ctx *sql.Context, n sql.Node, corr sql.ColSet) bool {
+	if n == nil || corr.Empty() {
+		return false
+	}
+	var found bool
+	transform.InspectWithOpaque(ctx, n, func(ctx *sql.Context, n sql.Node) bool {
+		if setOp, ok := n.(*plan.SetOp); ok && !found {
+			_, outer := partitionNodeByScope(ctx, setOp, corr)
+			found = !outer.Empty()
+		}
+		return !found
+	})
+	return found
 }
 
 type hoistSubquery struct {
