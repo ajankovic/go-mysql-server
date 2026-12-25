@@ -1406,6 +1406,10 @@ func TestSubqueriesScripts(t *testing.T) {
 	enginetest.TestSubqueriesScripts(t, enginetest.NewMemoryHarness("default", testNumPartitions, mergableIndexDriver))
 }
 
+func TestSubqueriesScriptsPrepared(t *testing.T) {
+	enginetest.TestSubqueriesScriptsPrepared(t, enginetest.NewMemoryHarness("default", testNumPartitions, mergableIndexDriver))
+}
+
 func TestTableDefinitionsScripts(t *testing.T) {
 	enginetest.TestTableDefinitionsScripts(t, enginetest.NewMemoryHarness("default", testNumPartitions, mergableIndexDriver))
 }
