@@ -423,6 +423,11 @@ func newEq(eq string) sql.Expression {
 	)
 }
 
+func newNullSafeEq(eq string) sql.Expression {
+	e := newEq(eq).(*expression.Equals)
+	return expression.NewNullSafeEquals(e.Left(), e.Right())
+}
+
 func getIds(s []string) (tabId int, colId int) {
 	switch s[0] {
 	case "a":
@@ -664,6 +669,56 @@ func TestEnsureClosure(t *testing.T) {
 			},
 		},
 		{
+			name: "null-safe joins",
+			in: plan.NewInnerJoin(
+				ctx,
+				plan.NewInnerJoin(
+					ctx,
+					tableNode(db, "a"),
+					tableNode(db, "b"),
+					newNullSafeEq("a.x = b.x"),
+				),
+				tableNode(db, "c"),
+				newNullSafeEq("b.x = c.x"),
+			),
+			expEdges: []edge{
+				newEdge2(plan.JoinTypeInner, "101", "101", "110", "001", nil,
+					newNullSafeEq("a.x=c.x"),
+					""), // (A)B x (C)
+			},
+		},
+		{
+			// b.x and c.x are equal and not NULL, but a.x is only known to be the same as b.x.
+			name: "mixed null-safe joins",
+			in: plan.NewInnerJoin(
+				ctx,
+				plan.NewInnerJoin(
+					ctx,
+					plan.NewInnerJoin(
+						ctx,
+						tableNode(db, "a"),
+						tableNode(db, "b"),
+						newNullSafeEq("a.x = b.x"),
+					),
+					tableNode(db, "c"),
+					newEq("b.x = c.x"),
+				),
+				tableNode(db, "d"),
+				newEq("c.x = d.x"),
+			),
+			expEdges: []edge{
+				newEdge2(plan.JoinTypeInner, "1010", "1010", "1100", "0010", nil,
+					newNullSafeEq("a.x=c.x"),
+					""), // (A)B x (C)
+				newEdge2(plan.JoinTypeInner, "1001", "1001", "1110", "0001", []conflictRule{{from: 4, to: 2}},
+					newNullSafeEq("a.x=d.x"),
+					""), // (A)BC x (D)
+				newEdge2(plan.JoinTypeInner, "0101", "0101", "1110", "0001", nil,
+					newEq("b.x=d.x"),
+					""), // A(B)C x (D)
+			},
+		},
+		{
 			name: "left joins",
 			in: plan.NewLeftOuterJoin(
 				ctx,
@@ -721,7 +776,7 @@ func TestEnsureClosure(t *testing.T) {
 			beforeLen := len(b.edges)
 			b.ensureClosure(ctx, b.m.Root())
 			newEdges := b.edges[beforeLen:]
-			edgesEq(t, tt.expEdges, newEdges)
+			require.True(t, edgesEq(t, tt.expEdges, newEdges), "expected %d edges, got %d", len(tt.expEdges), len(newEdges))
 		})
 	}
 }
