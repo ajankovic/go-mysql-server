@@ -107,7 +107,7 @@ func costedIndexScans(
 			}
 
 			exprs := expression.SplitConjunction(ctx, filter.Expression)
-			idxedTbl, stats, filters, err := getCostedIndexScan(ctx, a.Catalog, a.Catalog, tblNode, idxs, exprs, qFlags, planReturnsRowIter)
+			idxedTbl, stats, filters, err := getCostedIndexScan(ctx, a.Catalog, a.Catalog, tblNode, filter.Child.(plan.TableIdNode).Id(), idxs, exprs, qFlags, planReturnsRowIter)
 			if err != nil || idxedTbl == nil {
 				return n, transform.SameTree, err
 			}
@@ -215,12 +215,14 @@ func canUsePartialIndex(idx sql.Index, filters []sql.Expression) bool {
 }
 
 // getCostedIndexScan tries to build the lowest cost index scan for the filter expressions provided. Returns a nil
-// result if an index cannot satisfy the filters.
+// result if an index cannot satisfy the filters. |tableId| is the ID by which the filters refer to the table, or
+// zero if it is not known.
 func getCostedIndexScan(
 	ctx *sql.Context,
 	statsProvider sql.StatsProvider,
 	cat sql.Catalog,
 	tblNode sql.TableNode,
+	tableId sql.TableId,
 	indexes []sql.Index,
 	filters []sql.Expression,
 	qFlags *sql.QueryFlags,
@@ -283,6 +285,7 @@ func getCostedIndexScan(
 	}
 	c := newIndexCoster(tblNode.Name())
 	c.indexedExprs = indexedExprs
+	c.tableId = tableId
 
 	root, leftover, imprecise := c.buildRoot(ctx, expression.JoinAnd(filters...), expressionWalker)
 	if root == nil {
@@ -545,7 +548,7 @@ func addIndexScans(ctx *sql.Context, m *memo.Memo, catalog *Catalog) error {
 		// this phase of join planning
 		planReturnsRowIter := func() bool { return false }
 
-		ita, stat, filters, err := getCostedIndexScan(ctx, m.StatsProvider(), catalog, rt, sqlIndexes, filter.Filters, m.QFlags, planReturnsRowIter)
+		ita, stat, filters, err := getCostedIndexScan(ctx, m.StatsProvider(), catalog, rt, filter.Child.First.(memo.SourceRel).TableIdNode().Id(), sqlIndexes, filter.Filters, m.QFlags, planReturnsRowIter)
 		if err != nil {
 			m.HandleErr(err)
 		}
@@ -593,6 +596,9 @@ type indexCoster struct {
 	bestConstant sets.FastIntSet
 
 	underlyingName string
+	// tableId is the ID by which filters refer to the table, or zero if it is not known. A filter in a subquery can also
+	// read a column of an outer row, which has no index here even if it has the name of a column of this table.
+	tableId sql.TableId
 	// indexedExprs holds the indexed functional expressions available for this table, paired
 	// with the hidden system column name that backs each expression in an index.
 	indexedExprs []indexedExprEntry
@@ -604,6 +610,17 @@ type indexCoster struct {
 	i          indexScanId
 	// whether the column following the prefix key is limited to a subrange
 	hasRange bool
+}
+
+// readsOuterColumn returns whether |e| reads a column that is known to be another table's.
+func (c *indexCoster) readsOuterColumn(ctx *sql.Context, e sql.Expression) bool {
+	if c.tableId == 0 {
+		return false
+	}
+	return transform.InspectExpr(ctx, e, func(ctx *sql.Context, e sql.Expression) bool {
+		gf, ok := e.(*expression.GetField)
+		return ok && gf.TableId() != 0 && gf.TableId() != c.tableId
+	})
 }
 
 // cost tries to build the lowest cardinality index scan for an expression
@@ -1731,7 +1748,7 @@ func (c *indexCoster) costFulltext(filter *iScanLeaf, s sql.Statistic, ordinal i
 func (c *indexCoster) normalizeLeafSides(ctx *sql.Context, op sql.IndexScanOp, left, right sql.Expression) (name string, typ sql.Type, normalizedOp sql.IndexScanOp, litExpr sql.Expression, ok bool) {
 	// Check the left side first: functional expression match, then plain GetField.
 	// If the index target is on the left, op is already in "indexTarget op litExpr" orientation.
-	if left != nil {
+	if left != nil && !c.readsOuterColumn(ctx, left) {
 		for _, entry := range c.indexedExprs {
 			if entry.matches(left) {
 				return entry.colName, left.Type(ctx), op, right, true
@@ -1743,7 +1760,7 @@ func (c *indexCoster) normalizeLeafSides(ctx *sql.Context, op sql.IndexScanOp, l
 	}
 	// Check the right side: functional expression match, then plain GetField.
 	// If the index target is on the right, swap op to normalize to "indexTarget op litExpr".
-	if right != nil {
+	if right != nil && !c.readsOuterColumn(ctx, right) {
 		for _, entry := range c.indexedExprs {
 			if entry.matches(right) {
 				return entry.colName, right.Type(ctx), op.Swap(), left, true

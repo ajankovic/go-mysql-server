@@ -657,6 +657,41 @@ FROM ((SELECT 0 AS val0) AS q0
 		},
 	},
 	{
+		Name: "subquery filters on an outer column with the name of an indexed column",
+		SetUpScript: []string{
+			"CREATE TABLE same_p (id INT PRIMARY KEY, a INT);",
+			"CREATE TABLE same_q (id INT PRIMARY KEY, a INT, INDEX (a));",
+			"INSERT INTO same_p VALUES (1, 1), (2, 1), (3, 2);",
+			"INSERT INTO same_q VALUES (1, 1), (2, 2), (3, 3), (4, 3);",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "SELECT v.id, (SELECT COUNT(*) FROM same_q t2 WHERE v.id > 2) FROM same_p v ORDER BY v.id;",
+				Expected: []sql.Row{{1, 0}, {2, 0}, {3, 4}},
+			},
+			{
+				Query:    "SELECT v.id, (SELECT COUNT(*) FROM same_q t2 WHERE v.a = 1) FROM same_p v ORDER BY v.id;",
+				Expected: []sql.Row{{1, 4}, {2, 4}, {3, 0}},
+			},
+			{
+				Query:    "SELECT v.id, (SELECT v.a + 1 FROM same_q t2 WHERE v.id > 2 LIMIT 1) FROM same_p v ORDER BY v.id;",
+				Expected: []sql.Row{{1, nil}, {2, nil}, {3, 3}},
+			},
+			{
+				Query:    "SELECT v.id FROM same_p v WHERE v.id = 1 OR EXISTS (SELECT t2.id FROM same_q t2 WHERE v.a > 1 AND t2.id < 3) ORDER BY v.id;",
+				Expected: []sql.Row{{1}, {3}},
+			},
+			{
+				Query:    "SELECT v.id, (SELECT COUNT(*) FROM same_q t2 WHERE (v.a = 1 OR t2.a = 3) AND t2.id > 1) FROM same_p v ORDER BY v.id;",
+				Expected: []sql.Row{{1, 3}, {2, 3}, {3, 2}},
+			},
+			{
+				Query:    "SELECT v.id, (SELECT COUNT(*) FROM same_q t2 JOIN same_q t3 ON t3.id = t2.a WHERE v.a = 1) FROM same_p v ORDER BY v.id;",
+				Expected: []sql.Row{{1, 4}, {2, 4}, {3, 0}},
+			},
+		},
+	},
+	{
 		Name: "EXISTS with nested inner join on null-supplying side of outer join",
 		SetUpScript: []string{
 			"CREATE TABLE outer_rows (id INT PRIMARY KEY)",
