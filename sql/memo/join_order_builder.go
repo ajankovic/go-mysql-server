@@ -665,7 +665,7 @@ func (j *joinOrderBuilder) makeEdge(ctx *sql.Context, op *operator, filters ...s
 	// TODO: validate malformed join clauses like `ab join xy on a = u`
 	// prior to join planning, execBuilder currently throws getField errors
 	// for these
-	e.populateEdgeProps(ctx, j.vertexTableIds, j.edges)
+	e.populateEdgeProps(ctx, j.vertices, j.vertexTableIds, j.edges)
 	return e
 }
 
@@ -1013,7 +1013,7 @@ type edge struct {
 	tes vertexSet
 }
 
-func (e *edge) populateEdgeProps(ctx *sql.Context, tableIds []sql.TableId, edges []edge) {
+func (e *edge) populateEdgeProps(ctx *sql.Context, vertices []RelExpr, tableIds []sql.TableId, edges []edge) {
 	var tables sets.FastIntSet
 	var cols sql.ColSet
 	if len(e.filters) > 0 {
@@ -1033,6 +1033,12 @@ func (e *edge) populateEdgeProps(ctx *sql.Context, tableIds []sql.TableId, edges
 
 	// SES is vertexSet of all tables referenced in cols
 	e.calcSES(tables, tableIds)
+	for i, v := range vertices {
+		// An empty table can take the place of several tables. It has their column ids, but not their table ids.
+		if t, ok := v.(*EmptyTable); ok && t.Table.Columns().Intersects(cols) {
+			e.ses = e.ses.Add(vertexIndex(i))
+		}
+	}
 	// use CD-C to expand dependency sets for operators
 	// front load preventing applicable operators that would push crossjoins
 	e.calcTES(edges)
