@@ -114,6 +114,43 @@ var JoinPlanningTests = []joinPlanScript{
 		},
 	},
 	{
+		name: "hash join with a condition that is not a hash key",
+		setup: []string{
+			"create table l (id int primary key, k int, v int);",
+			"create table r (id int primary key, k int, v int);",
+			"insert into l values (1, 1, 10), (2, 2, 20), (3, null, 30), (4, 4, 40), (5, 1, 50);",
+			"insert into r values (1, 1, 5), (2, 1, 30), (3, 2, 90), (4, null, 1), (5, 5, 1);",
+		},
+		tests: []JoinPlanTest{
+			{
+				q:     "select l.id, r.id from l join r on l.k = r.k and l.v > r.v order by 1, 2",
+				types: []plan.JoinType{plan.JoinTypeHash},
+				exp:   []sql.Row{{1, 1}, {5, 1}, {5, 2}},
+			},
+			{
+				q:     "select /*+ JOIN_ORDER(l, r) */ l.id, r.id from l left join r on l.k = r.k and l.v > r.v order by 1, 2",
+				types: []plan.JoinType{plan.JoinTypeLeftOuterHash},
+				exp:   []sql.Row{{1, 1}, {2, nil}, {3, nil}, {4, nil}, {5, 1}, {5, 2}},
+			},
+			{
+				q:     "select l.id, r.id from l left join r on l.k = r.k and r.v in (select v from r where v > 5) order by 1, 2",
+				types: []plan.JoinType{plan.JoinTypeLeftOuterHash},
+				exp:   []sql.Row{{1, 2}, {2, 3}, {3, nil}, {4, nil}, {5, 2}},
+			},
+			{
+				// Without an equality between the two sides there is nothing to hash
+				q:     "select l.id, r.id from l join r on l.v < r.v order by 1, 2",
+				types: []plan.JoinType{plan.JoinTypeInner},
+				exp:   []sql.Row{{1, 2}, {1, 3}, {2, 2}, {2, 3}, {3, 3}, {4, 3}, {5, 3}},
+			},
+			{
+				q:     "select l.id from l where l.k not in (select r.k from r where r.v < l.v and r.k is not null) order by 1",
+				types: nil,
+				exp:   []sql.Row{{2}, {4}},
+			},
+		},
+	},
+	{
 		name: "info schema plans",
 		setup: []string{
 			"CREATE table xy (x int primary key, y int);",

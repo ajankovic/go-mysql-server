@@ -2725,7 +2725,7 @@ where
 		},
 		Assertions: []ScriptTestAssertion{
 			{
-				Query:           "SELECT b.x FROM t AS a JOIN (SELECT c AS x FROM t) AS b ON (b.x <=> b.x) AND (b.x = a.c);",
+				Query:           "SELECT /*+ LOOKUP_JOIN(b,a) */ b.x FROM t AS a JOIN (SELECT c AS x FROM t) AS b ON (b.x <=> b.x) AND (b.x = a.c);",
 				Expected:        []sql.Row{},
 				ExpectedIndexes: []string{"idx"},
 			},
