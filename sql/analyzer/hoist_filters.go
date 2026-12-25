@@ -31,14 +31,9 @@ func hoistOutOfScopeFilters(ctx *sql.Context, a *Analyzer, n sql.Node, scope *pl
 		inCorr = sq.Correlated
 	}
 
-	// todo: seems like inCorr/outCorr should match
-	ret, same, filters, outCorr, err := recurseSubqueryForOuterFilters(ctx, n, a, inCorr)
+	ret, same, filters, err := recurseSubqueryForOuterFilters(ctx, n, a, inCorr)
 	if len(filters) != 0 {
 		return n, transform.SameTree, fmt.Errorf("rule 'hoistOutOfScopeFilters' tried to hoist filters above root node")
-	}
-
-	if sq, ok := ret.(*plan.SubqueryAlias); ok {
-		ret = sq.WithCorrelated(outCorr)
 	}
 	return ret, same, err
 }
@@ -48,15 +43,14 @@ func hoistOutOfScopeFilters(ctx *sql.Context, a *Analyzer, n sql.Node, scope *pl
 // subquery filters. We do a BFS to extract hoistable filters from subquery
 // expressions before checking the normalized subquery and its hoisted
 // filters for further hoisting.
-func recurseSubqueryForOuterFilters(ctx *sql.Context, n sql.Node, a *Analyzer, corr sql.ColSet) (sql.Node, transform.TreeIdentity, []sql.Expression, sql.ColSet, error) {
+func recurseSubqueryForOuterFilters(ctx *sql.Context, n sql.Node, a *Analyzer, corr sql.ColSet) (sql.Node, transform.TreeIdentity, []sql.Expression, error) {
 	var hoistFilters []sql.Expression
-	var newCorr sql.ColSet
 	ret, same, err := transform.NodeWithCtx(ctx, n, nil, func(ctx *sql.Context, c transform.Context) (sql.Node, transform.TreeIdentity, error) {
 		n := c.Node
 		sq, _ := n.(*plan.SubqueryAlias)
 		if sq != nil {
 			corrIn := corr.Union(sq.Correlated)
-			newQ, same, hoisted, subCorr, err := recurseSubqueryForOuterFilters(ctx, sq.Child, a, corrIn)
+			newQ, same, hoisted, err := recurseSubqueryForOuterFilters(ctx, sq.Child, a, corrIn)
 			if err != nil {
 				return n, transform.SameTree, err
 			}
@@ -72,8 +66,8 @@ func recurseSubqueryForOuterFilters(ctx *sql.Context, n sql.Node, a *Analyzer, c
 			if len(hoisted) > 0 {
 				hoistFilters = append(hoistFilters, hoisted...)
 			}
-			newCorr = newCorr.Union(subCorr)
-			return sq.WithChild(newQ).WithCorrelated(subCorr), transform.NewTree, nil
+			newCorr := correlatedAfterHoist(ctx, sq.Correlated, hoisted, newQ)
+			return sq.WithChild(newQ).WithCorrelated(newCorr), transform.NewTree, nil
 		}
 		f, _ := n.(*plan.Filter)
 		if f == nil {
@@ -106,14 +100,13 @@ func recurseSubqueryForOuterFilters(ctx *sql.Context, n sql.Node, a *Analyzer, c
 			if sq != nil && !sq.Correlated().Empty() {
 				children := e.Children()
 				corrIn := corr.Union(sq.Correlated())
-				newQ, same, hoisted, subCorr, err := recurseSubqueryForOuterFilters(ctx, sq.Query, a, corrIn)
+				newQ, same, hoisted, err := recurseSubqueryForOuterFilters(ctx, sq.Query, a, corrIn)
 				if err != nil {
 					return n, transform.SameTree, err
 				}
-				newCorr = newCorr.Union(subCorr)
 				allSame = allSame && same
 				newSq := sq.WithQuery(newQ)
-				newSq = newSq.WithCorrelated(subCorr)
+				newSq = newSq.WithCorrelated(correlatedAfterHoist(ctx, sq.Correlated(), hoisted, newQ))
 				children[len(children)-1] = newSq
 				e, _ = e.WithChildren(ctx, children...)
 
@@ -132,10 +125,8 @@ func recurseSubqueryForOuterFilters(ctx *sql.Context, n sql.Node, a *Analyzer, c
 				e = expression.NewNot(e)
 			}
 
-			inScope, outOfScope := partitionFilterByScope(ctx, e, corr)
+			inScope, _ := partitionFilterByScope(ctx, e, corr)
 			if !inScope.Empty() {
-				// maintain reference to correlations that aren't hoisted
-				newCorr = newCorr.Union(outOfScope)
 				keepFilters = append(keepFilters, e)
 			} else {
 				// nothing tethers the subquery or filter expression to this scope
@@ -170,7 +161,40 @@ func recurseSubqueryForOuterFilters(ctx *sql.Context, n sql.Node, a *Analyzer, c
 		ret := plan.NewFilter(ctx, expression.JoinAnd(keepFilters...), f.Child)
 		return ret, transform.NewTree, nil
 	})
-	return ret, same, hoistFilters, newCorr, err
+	return ret, same, hoistFilters, err
+}
+
+// correlatedAfterHoist returns the outer columns that a subquery still references once |hoisted| filters have left it.
+// |corr| is the subquery's correlated columns before the hoist and |n| its remaining plan. A column stays correlated if
+// any part of |n| reads it, such as a projection or a join condition: a subquery missing one of its correlated columns
+// would be treated as independent of the outer row and its results cached.
+func correlatedAfterHoist(ctx *sql.Context, corr sql.ColSet, hoisted []sql.Expression, n sql.Node) sql.ColSet {
+	var moved sql.ColSet
+	for _, e := range hoisted {
+		_, out := partitionFilterByScope(ctx, e, corr)
+		moved = moved.Union(out)
+	}
+	if moved.Empty() {
+		return corr
+	}
+	_, remaining := partitionNodeByScope(ctx, n, moved)
+	return corr.Difference(moved.Difference(remaining))
+}
+
+// partitionNodeByScope returns two colsets that include the in and out-of-scope columns referenced by the expressions
+// of |n| and of its descendants.
+func partitionNodeByScope(ctx *sql.Context, n sql.Node, corr sql.ColSet) (inScope, outOfScope sql.ColSet) {
+	transform.InspectWithOpaque(ctx, n, func(ctx *sql.Context, n sql.Node) bool {
+		if ne, ok := n.(sql.Expressioner); ok {
+			for _, e := range ne.Expressions() {
+				in, out := partitionFilterByScope(ctx, e, corr)
+				inScope = inScope.Union(in)
+				outOfScope = outOfScope.Union(out)
+			}
+		}
+		return true
+	})
+	return
 }
 
 // partitionFilterByScope returns two colsets that include the in and
@@ -189,16 +213,9 @@ func partitionFilterByScope(ctx *sql.Context, e sql.Expression, corr sql.ColSet)
 			}
 		case *plan.Subquery:
 			// TODO cache in-scope on subqueries?
-			transform.InspectWithOpaque(ctx, e.Query, func(ctx *sql.Context, n sql.Node) bool {
-				if ne, ok := n.(sql.Expressioner); ok {
-					for _, e := range ne.Expressions() {
-						in, out := partitionFilterByScope(ctx, e, corr)
-						inScope = inScope.Union(in)
-						outOfScope = outOfScope.Union(out)
-					}
-				}
-				return true
-			})
+			in, out := partitionNodeByScope(ctx, e.Query, corr)
+			inScope = inScope.Union(in)
+			outOfScope = outOfScope.Union(out)
 		default:
 		}
 		return false

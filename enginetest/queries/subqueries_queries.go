@@ -1106,6 +1106,77 @@ AND id NOT IN (SELECT item_id FROM tags WHERE tag = 'x')`,
 			},
 		},
 	},
+	{
+		// A filter that reads only outer columns is hoisted out of a subquery. The subquery stays correlated if anything
+		// left in it, such as its projection, still reads an outer column, and must be evaluated for every outer row.
+		Name: "subqueries still correlated after an outer filter is hoisted out of them",
+		SetUpScript: []string{
+			"CREATE TABLE hoist_o (k INT PRIMARY KEY, a INT, b INT, c INT);",
+			"CREATE TABLE hoist_p (id INT PRIMARY KEY, x INT, y INT, w INT);",
+			"INSERT INTO hoist_o VALUES (1, 10, 20, 30), (2, 11, 21, 31), (3, 12, 22, 32), (4, 20, 40, 50);",
+			"INSERT INTO hoist_p VALUES (100, 200, 11, 12), (101, 201, 10, 20);",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				// The projection reads an outer column that the hoisted filter does not
+				Query:    "SELECT v.k FROM hoist_o v WHERE v.a IN (SELECT * FROM (SELECT v.a AS y FROM hoist_p t2 WHERE v.k <> 9) z) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {2}, {3}, {4}},
+			},
+			{
+				Query:    "SELECT v.k FROM hoist_o v WHERE v.a IN (SELECT * FROM (SELECT v.a AS y FROM hoist_p t2 WHERE v.k <> 9 AND t2.x + t2.y + t2.w > 0) z) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {2}, {3}, {4}},
+			},
+			{
+				Query:    "SELECT v.k FROM hoist_o v WHERE v.a IN (SELECT z.y FROM (SELECT v.a AS y FROM hoist_p t2 WHERE v.k <> 2) z) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {3}, {4}},
+			},
+			{
+				Query:    "SELECT v.k FROM hoist_o v WHERE v.a NOT IN (SELECT * FROM (SELECT v.a AS y FROM hoist_p t2 WHERE v.k <> 2) z) ORDER BY v.k;",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				Query:    "SELECT v.k FROM hoist_o v WHERE EXISTS (SELECT * FROM (SELECT v.a AS y FROM hoist_p t2 WHERE v.k <> 9) z WHERE z.y = 11) ORDER BY v.k;",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				// The filter and the projection read the same outer column
+				Query:    "SELECT v.k FROM hoist_o v WHERE v.a IN (SELECT * FROM (SELECT v.a AS y FROM hoist_p t2 WHERE v.a <> 9) z) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {2}, {3}, {4}},
+			},
+			{
+				// The filter is hoisted through two derived tables
+				Query:    "SELECT v.k FROM hoist_o v WHERE v.a IN (SELECT * FROM (SELECT * FROM (SELECT v.a AS y FROM hoist_p t2 WHERE v.k <> 9) z1) z2) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {2}, {3}, {4}},
+			},
+			{
+				Query:    "SELECT v.k FROM hoist_o v WHERE v.a IN (WITH z AS (SELECT v.a AS y FROM hoist_p t2 WHERE v.k <> 9) SELECT * FROM z) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {2}, {3}, {4}},
+			},
+			{
+				Query:    "SELECT v.k FROM hoist_o v WHERE v.a IN (SELECT * FROM (SELECT v.a + MIN(t2.id) - t2.id AS y FROM hoist_p t2 WHERE v.k <> 9 GROUP BY t2.id) z) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {2}, {3}, {4}},
+			},
+			{
+				// A join condition reads the outer column
+				Query:    "SELECT v.k FROM hoist_o v WHERE 101 IN (SELECT t2.id FROM hoist_p t2 JOIN hoist_p t3 ON t2.id = t3.id + 1 AND t3.y = v.a + 1 WHERE v.k <> 9) ORDER BY v.k;",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				// Subqueries without a derived table
+				Query:    "SELECT v.k FROM hoist_o v WHERE v.a + 1 IN (SELECT v.a + 1 FROM hoist_p t2 WHERE v.k <> 9) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {2}, {3}, {4}},
+			},
+			{
+				Query:    "SELECT v.k FROM hoist_o v WHERE EXISTS (SELECT 1 FROM hoist_p t2 WHERE t2.y IN (SELECT v.a + 0 FROM hoist_p t3 WHERE v.k <> 9 AND t2.id <> 7)) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {2}},
+			},
+			{
+				// A filter hoisted out of one subquery leaves the correlation of another alone
+				Query:    "SELECT v.k FROM hoist_o v WHERE v.a IN (SELECT v.a + t2.id - 100 FROM hoist_p t2) AND EXISTS (SELECT 1 FROM hoist_p t3 WHERE v.k <> 9) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {2}, {3}, {4}},
+			},
+		},
+	},
 }
 
 // SQLLogicSubqueryTests is a list of all the logic tests that are run against the sql engine.
