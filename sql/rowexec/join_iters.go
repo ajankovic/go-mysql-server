@@ -432,9 +432,13 @@ func (i *existsIter) Next(ctx *sql.Context) (sql.Row, error) {
 				nextState = esRet
 			}
 		case esCompare:
-			res, err := sql.EvaluateCondition(ctx, i.cond, i.fullRow)
-			if err != nil {
-				return nil, err
+			// without a condition, every row is a match
+			var res interface{} = true
+			if i.cond != nil {
+				res, err = sql.EvaluateCondition(ctx, i.cond, i.fullRow)
+				if err != nil {
+					return nil, err
+				}
 			}
 
 			if res == nil && i.joinType.IsExcludeNulls() {
