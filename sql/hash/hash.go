@@ -173,6 +173,13 @@ func HashOf(ctx *sql.Context, sch sql.Schema, row sql.Row) (uint64, error) {
 			_, err = hash.WriteString(v)
 		case []byte:
 			_, err = hash.Write(v)
+		case bool:
+			// TRUE and FALSE are the numbers 1 and 0, and hash the same as them
+			if v {
+				_, err = hash.WriteString("1")
+			} else {
+				_, err = hash.WriteString("0")
+			}
 		case time.Time:
 			err = writeTimeHash(hash, v)
 		case Hashable:

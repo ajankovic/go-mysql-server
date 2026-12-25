@@ -484,6 +484,40 @@ FROM ((SELECT 0 AS val0) AS q0
 		},
 	},
 	{
+		Name:    "IN over a subquery that selects a comparison",
+		Dialect: "mysql",
+		SetUpScript: []string{
+			"CREATE TABLE cmp_o (k INT PRIMARY KEY, a INT, b INT);",
+			"CREATE TABLE cmp_p (id INT PRIMARY KEY, x INT, y INT);",
+			"CREATE TABLE cmp_q (j INT PRIMARY KEY, m INT);",
+			"INSERT INTO cmp_o VALUES (1, 10, 20), (2, 11, 21), (3, 12, 22), (4, 20, 40);",
+			"INSERT INTO cmp_p VALUES (100, 200, 11), (101, 201, 10);",
+			"INSERT INTO cmp_q VALUES (1, 100), (2, 101), (7, 100);",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "SELECT v.k FROM cmp_o v WHERE 0 IN (SELECT t2.id IS NULL FROM cmp_p t2) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {2}, {3}, {4}},
+			},
+			{
+				Query:    "SELECT v.k FROM cmp_o v WHERE v.k IN (SELECT t2.id > 5 FROM cmp_p t2) ORDER BY v.k;",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				Query:    "SELECT v.k FROM cmp_o v WHERE 1 NOT IN (SELECT MAX(t2.id) > 5 FROM cmp_p t2) ORDER BY v.k;",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "SELECT v.k FROM cmp_o v WHERE (v.k > 2) IN (SELECT t2.id > 5 FROM cmp_p t2) ORDER BY v.k;",
+				Expected: []sql.Row{{3}, {4}},
+			},
+			{
+				Query:    "SELECT v.k FROM cmp_o v WHERE 1 IN (SELECT t2.y = v.a FROM cmp_p t2) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {2}},
+			},
+		},
+	},
+	{
 		// https://github.com/dolthub/dolt/issues/11489
 		Name: "EXISTS over an ungrouped aggregate in filters and write queries",
 		SetUpScript: []string{
