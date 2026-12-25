@@ -2426,6 +2426,25 @@ WHERE
 		},
 	},
 	{
+		name:  "chained null-safe joins",
+		setup: [][]string{nullSafeJoinSetup},
+		tests: nullSafeJoinTests,
+	},
+	{
+		name: "chained null-safe joins, with indexes",
+		setup: [][]string{
+			nullSafeJoinSetup,
+			{
+				"CREATE INDEX x_a ON x (a);",
+				"CREATE INDEX y_a ON y (a);",
+				"CREATE INDEX z_a ON z (a);",
+				"CREATE INDEX z_b ON z (b);",
+				"CREATE INDEX w_b ON w (b);",
+			},
+		},
+		tests: nullSafeJoinTests,
+	},
+	{
 		name: "joining on decimals",
 		setup: [][]string{
 			{
@@ -3055,5 +3074,46 @@ var rangeJoinOpTests = []JoinOpTests{
 			{5, nil, nil},
 			{6, nil, nil},
 		},
+	},
+}
+
+// nullSafeJoinSetup creates tables for nullSafeJoinTests, without indexes.
+var nullSafeJoinSetup = []string{
+	"CREATE TABLE x (id INT, a INT, b INT);",
+	"CREATE TABLE y (id INT, a INT);",
+	"CREATE TABLE z (id INT, a INT, b INT);",
+	"CREATE TABLE w (id INT, b INT);",
+	"INSERT INTO x VALUES (1, NULL, 1), (2, 5, 2);",
+	"INSERT INTO y VALUES (1, NULL), (2, 5), (3, 6);",
+	"INSERT INTO z VALUES (1, NULL, 1), (2, 5, 2), (3, 7, 1);",
+	"INSERT INTO w VALUES (1, 1), (2, 2);",
+}
+
+// nullSafeJoinTests join on <=>, which matches NULL with NULL, in a chain, so that the planner can derive further
+// equalities.
+var nullSafeJoinTests = []JoinOpTests{
+	{
+		Query:    "SELECT x.id, y.id, z.id FROM x JOIN y ON y.a <=> x.a JOIN z ON z.a <=> y.a",
+		Expected: []sql.Row{{1, 1, 1}, {2, 2, 2}},
+	},
+	{
+		Query:    "SELECT x.id, y.id, z.id FROM x JOIN y ON y.a <=> x.a JOIN z ON z.a <=> x.a",
+		Expected: []sql.Row{{1, 1, 1}, {2, 2, 2}},
+	},
+	{
+		Query:    "SELECT x.id, y.id, z.id FROM x JOIN y ON y.a <=> x.a JOIN z ON z.a = x.a",
+		Expected: []sql.Row{{2, 2, 2}},
+	},
+	{
+		Query:    "SELECT x.id, y.id, z.id FROM x JOIN y ON y.a <=> x.a JOIN z ON z.a <=> y.a AND z.a = x.a",
+		Expected: []sql.Row{{2, 2, 2}},
+	},
+	{
+		Query:    "SELECT x.id, y.id, z.id, w.id FROM x JOIN (y JOIN (z JOIN w ON w.b = z.b) ON 1 = 1) ON y.a <=> x.a AND z.a = x.a",
+		Expected: []sql.Row{{2, 2, 2, 2}},
+	},
+	{
+		Query:    "SELECT x.id, w.id, y.id, z.id FROM x LEFT JOIN w ON w.b = x.a JOIN y ON y.a <=> w.id JOIN z ON z.a <=> y.a",
+		Expected: []sql.Row{{1, nil, 1, 1}, {2, nil, 1, 1}},
 	},
 }
