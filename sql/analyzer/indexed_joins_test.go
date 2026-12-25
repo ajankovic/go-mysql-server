@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dolthub/vitess/go/sqltypes"
 	"github.com/stretchr/testify/require"
 
 	"github.com/dolthub/go-mysql-server/memory"
@@ -482,4 +483,30 @@ func mergeJoinT2(ctx *sql.Context, db *memory.Database) sql.Node {
 	}), nil)
 	db.AddTable("t2", tbl)
 	return plan.NewResolvedTable(tbl, db, nil).WithId(11).WithColumns(sql.NewColSet(23, 24))
+}
+
+func TestEqualsOneValue(t *testing.T) {
+	ci := types.MustCreateString(sqltypes.VarChar, 10, sql.Collation_utf8mb4_0900_ai_ci)
+	ciText := types.MustCreateString(sqltypes.Text, 100, sql.Collation_utf8mb4_0900_ai_ci)
+	bin := types.MustCreateString(sqltypes.VarChar, 10, sql.Collation_utf8mb4_0900_bin)
+	for _, tt := range []struct {
+		col, other sql.Type
+		expected   bool
+	}{
+		{col: types.Int64, other: types.Int64, expected: true},
+		{col: types.Int64, other: types.Int32, expected: true},
+		{col: types.Int64, other: ci, expected: false},
+		{col: types.Datetime, other: ci, expected: true},
+		{col: types.Int64, other: types.Float64, expected: false},
+		{col: types.Float64, other: types.Int64, expected: true},
+		{col: ci, other: ciText, expected: true},
+		{col: ci, other: bin, expected: false},
+		{col: ci, other: types.Int64, expected: false},
+		{col: types.Datetime, other: types.Date, expected: true},
+		{col: types.JSON, other: types.JSON, expected: false},
+	} {
+		t.Run(tt.col.String()+" = "+tt.other.String(), func(t *testing.T) {
+			require.Equal(t, tt.expected, equalsOneValue(tt.col, tt.other))
+		})
+	}
 }

@@ -553,7 +553,8 @@ func exprRefsTable(ctx *sql.Context, e sql.Expression, tableId sql.TableId) bool
 	})
 }
 
-// convertSemiToInnerJoin adds inner join alternatives for semi joins.
+// convertSemiToInnerJoin adds inner join alternatives for semi joins in which no left row can match two distinct rows
+// of the right side, because an inner join would return such a row twice.
 // The inner join plans can be explored (optimized) further.
 // Example: semiJoin(xy ab) => project(xy) -> innerJoin(xy, distinct(ab))
 // Ref section 2.1.1 of:
@@ -576,6 +577,9 @@ func convertSemiToInnerJoin(ctx *sql.Context, m *memo.Memo) error {
 
 		projectExpressions, ok := semiJoinRightColumns(semi.Filter, semi.Right.RelProps.OutputTables(), true)
 		if !ok {
+			return nil
+		}
+		if !matchesOneDistinctRightRow(ctx, semi, projectExpressions) {
 			return nil
 		}
 		if len(projectExpressions) == 0 {
@@ -650,6 +654,85 @@ func semiJoinRightColumns(filters []sql.Expression, rightTables sets.FastIntSet,
 	}
 
 	return columns, true
+}
+
+// matchesOneDistinctRightRow returns whether a left row of |semi| can match at most one row of the right side once that
+// is distinct on |rightColumns|, the right columns that the filter reads. This holds if the filter equates each of them
+// with a value of the left row. It does not hold for r.a = l.a OR r.b = l.b, or for r.a + r.b = l.a.
+func matchesOneDistinctRightRow(ctx *sql.Context, semi *memo.SemiJoin, rightColumns []sql.Expression) bool {
+	if semi.Right.RelProps.FuncDeps(ctx).HasMax1Row() {
+		return true
+	}
+
+	rightTables := semi.Right.RelProps.OutputTables()
+	readsRight := func(e sql.Expression) bool {
+		return transform.InspectExpr(ctx, e, func(ctx *sql.Context, e sql.Expression) bool {
+			gf, ok := e.(*expression.GetField)
+			return ok && rightTables.Contains(int(gf.TableId()))
+		})
+	}
+
+	var equated sql.ColSet
+	var addEquated func(left, right sql.Expression)
+	addEquated = func(left, right sql.Expression) {
+		if l, ok := left.(expression.Tuple); ok {
+			if r, ok := right.(expression.Tuple); ok && len(l) == len(r) {
+				for i := range l {
+					addEquated(l[i], r[i])
+				}
+			}
+			return
+		}
+		for _, sides := range [][2]sql.Expression{{left, right}, {right, left}} {
+			col, ok := sides[0].(*expression.GetField)
+			if ok && rightTables.Contains(int(col.TableId())) && !readsRight(sides[1]) &&
+				equalsOneValue(col.Type(ctx), sides[1].Type(ctx)) {
+				equated.Add(col.Id())
+			}
+		}
+	}
+	for _, f := range semi.Filter {
+		for _, conjunct := range expression.SplitConjunction(ctx, f) {
+			switch e := conjunct.(type) {
+			case sql.IndexComparisonExpression:
+				if op, left, right, ok := e.IndexScanOperation(); ok && op == sql.IndexScanOpEq {
+					addEquated(left, right)
+				}
+			case expression.Equality:
+				if e.RepresentsEquality() {
+					addEquated(e.Left(), e.Right())
+				}
+			}
+		}
+	}
+
+	for _, col := range rightColumns {
+		if !equated.Contains(col.(*expression.GetField).Id()) {
+			return false
+		}
+	}
+	return true
+}
+
+// equalsOneValue returns whether only one value of the type |colType| can be equal to a given value of the type |other|.
+// The conversion to a common type for the comparison can make different values equal, as '1' and '01' are to the number 1.
+func equalsOneValue(colType, other sql.Type) bool {
+	switch {
+	case types.IsJSON(colType):
+		return false
+	case colType.Equals(other):
+		return true
+	case types.IsText(colType):
+		colString, ok := colType.(sql.StringType)
+		otherString, otherOk := other.(sql.StringType)
+		return ok && otherOk && colString.Collation() == otherString.Collation()
+	case types.IsFloat(other):
+		return types.IsFloat(colType)
+	case types.IsText(other):
+		// A number is compared with a text as a DOUBLE, which not every integer or decimal fits.
+		return !types.IsNumber(colType) || types.IsFloat(colType)
+	}
+	return true
 }
 
 // hasNoDuplicates returns whether |grp| is known to return distinct rows, because it is a Distinct or returns at most one
@@ -811,6 +894,9 @@ func addRightSemiJoins(ctx *sql.Context, m *memo.Memo, cat sql.Catalog) error {
 		if !ok {
 			return nil
 		}
+		if !matchesOneDistinctRightRow(ctx, semi, projectExpressions) {
+			return nil
+		}
 
 		// See addLookupJoins: a partial index is only a valid lookup when every matching row satisfies its predicate.
 		lookupFilters := slices.Concat(semi.Filter, filters)
@@ -954,8 +1040,14 @@ func addHashJoins(ctx *sql.Context, m *memo.Memo) error {
 		m.Tracer.PushDebugContextFmt("%+v", e)
 		defer m.Tracer.PopDebugContext()
 
-		switch e.(type) {
+		switch e := e.(type) {
 		case *memo.InnerJoin, *memo.LeftJoin:
+		case *memo.SemiJoin:
+			// convertSemiToInnerJoin adds an inner join that can be hashed for the other semi joins
+			columns, ok := semiJoinRightColumns(e.Filter, e.Right.RelProps.OutputTables(), true)
+			if !ok || matchesOneDistinctRightRow(ctx, e, columns) {
+				return nil
+			}
 		default:
 			return nil
 		}
