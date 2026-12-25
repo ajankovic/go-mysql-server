@@ -730,3 +730,9 @@ func NewLeftJoinFDs(left, right *FuncDepSet, filters [][2]ColumnId) *FuncDepSet 
 	// TODO max1Row condition
 	return ret
 }
+
+// NewFullJoinFDs makes functional dependencies for a full outer join between two relations. Either side of a row can be
+// all NULL, so neither the join filters nor the dependencies of the inputs are known to hold for every row.
+func NewFullJoinFDs(left, right *FuncDepSet) *FuncDepSet {
+	return &FuncDepSet{all: left.all.Union(right.all)}
+}
