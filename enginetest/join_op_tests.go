@@ -3021,6 +3021,45 @@ WHERE
 			},
 		},
 	},
+	{
+		name: "join on two columns of an index with NULLs in the second",
+		setup: [][]string{
+			setup.MydbData[0],
+			{
+				"CREATE TABLE x (id INT PRIMARY KEY, a INT, b INT);",
+				"CREATE TABLE y (id INT PRIMARY KEY, a INT, b INT);",
+				"CREATE TABLE z (id INT PRIMARY KEY, c INT);",
+				"INSERT INTO x VALUES (1, 0, NULL), (2, 0, 0), (3, NULL, 1), (4, 1, NULL), (5, 1, 1), (6, 1, 2);",
+				"INSERT INTO y VALUES (1, 0, NULL), (2, 0, 0), (3, 1, 1), (4, 1, 2), (5, 2, NULL);",
+				"INSERT INTO z VALUES (1, 0), (2, 0), (3, 1), (4, NULL);",
+				"CREATE INDEX x_ab ON x (a, b);",
+				"CREATE INDEX y_ab ON y (a, b);",
+				"CREATE INDEX z_c ON z (c);",
+			},
+		},
+		tests: []JoinOpTests{
+			{
+				Query:    "SELECT x.id, y.id FROM x JOIN y ON x.a = y.a AND x.b = y.b",
+				Expected: []sql.Row{{2, 2}, {5, 3}, {6, 4}},
+			},
+			{
+				Query:    "SELECT x.id, y.id FROM x LEFT JOIN y ON x.a = y.a AND x.b = y.b",
+				Expected: []sql.Row{{1, nil}, {2, 2}, {3, nil}, {4, nil}, {5, 3}, {6, 4}},
+			},
+			{
+				Query:    "SELECT x.id, z.id FROM x JOIN z ON x.a = z.c AND x.b = z.c",
+				Expected: []sql.Row{{2, 1}, {2, 2}, {5, 3}},
+			},
+			{
+				Query:    "SELECT z.id, x.id FROM z LEFT JOIN x ON x.a = z.c AND x.b = z.c",
+				Expected: []sql.Row{{1, 2}, {2, 2}, {3, 5}, {4, nil}},
+			},
+			{
+				Query:    "SELECT x.id, z.id FROM x LEFT JOIN z ON x.a = z.c AND x.b = z.c",
+				Expected: []sql.Row{{1, nil}, {2, 1}, {2, 2}, {3, nil}, {4, nil}, {5, 3}, {6, nil}},
+			},
+		},
+	},
 }
 
 // unmatchedRowSetup creates tables for unmatchedRowTests, without indexes.
