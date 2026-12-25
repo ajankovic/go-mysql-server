@@ -168,6 +168,56 @@ var SubqueriesScriptTests = []ScriptTest{
 		},
 	},
 	{
+		Name:    "filters on outer columns stay under an aggregate without GROUP BY",
+		Dialect: "mysql",
+		SetUpScript: []string{
+			"CREATE TABLE agg_o (k INT PRIMARY KEY, a INT, b INT);",
+			"CREATE TABLE agg_p (id INT PRIMARY KEY, x INT, y INT);",
+			"CREATE TABLE agg_q (j INT PRIMARY KEY, m INT);",
+			"INSERT INTO agg_o VALUES (1, 10, 20), (2, 11, 21), (3, 12, 22), (4, 20, 40);",
+			"INSERT INTO agg_p VALUES (100, 200, 11), (101, 201, 10);",
+			"INSERT INTO agg_q VALUES (1, 100), (2, 101), (7, 100);",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "SELECT v.k FROM agg_o v WHERE 0 IN (SELECT COUNT(t2.id) FROM agg_p t2 WHERE v.k <> 2) ORDER BY v.k;",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				Query:    "SELECT v.k FROM agg_o v WHERE 5 NOT IN (SELECT MAX(t2.id) FROM agg_p t2 WHERE v.k <> 2) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {3}, {4}},
+			},
+			{
+				Query:    "SELECT v.k FROM agg_o v WHERE 0 IN (SELECT * FROM (SELECT COUNT(t2.id) FROM agg_p t2 WHERE v.k <> 2) z) ORDER BY v.k;",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				Query:    "SELECT v.k FROM agg_o v WHERE 0 IN (SELECT COUNT(*) FROM (SELECT * FROM agg_p t2 WHERE v.k <> 2) z) ORDER BY v.k;",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				Query:    "SELECT v.k FROM agg_o v WHERE 0 IN (SELECT COUNT(*) FROM agg_p t2 WHERE t2.id IN (SELECT q.m FROM agg_q q WHERE v.k <> 2)) ORDER BY v.k;",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				Query:    "SELECT v.k FROM agg_o v WHERE EXISTS (SELECT MAX(t2.id) FROM agg_p t2 WHERE v.k <> 2) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {2}, {3}, {4}},
+			},
+			{
+				Query:    "SELECT v.k FROM agg_o v WHERE EXISTS (SELECT COUNT(*) FROM agg_p t2 WHERE v.k <> 2 HAVING COUNT(*) = 0) ORDER BY v.k;",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				Query:    "SELECT v.k FROM agg_o v WHERE 2 IN (SELECT * FROM (SELECT COUNT(*) FROM agg_p t2 WHERE v.k <> 1) z WHERE v.k <> 2) ORDER BY v.k;",
+				Expected: []sql.Row{{3}, {4}},
+			},
+			{
+				Query:    "SELECT v.k FROM agg_o v WHERE 1 IN (SELECT COUNT(*) FROM agg_p t2 WHERE v.k <> 2 GROUP BY t2.id) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {3}, {4}},
+			},
+		},
+	},
+	{
 		// Inlining an outer alias into a subquery copies the alias's column id, so the outer query and the subquery can
 		// both have a column with that id. References resolve to the column closest to their scope.
 		Name: "subqueries that reference an outer alias",
