@@ -45,6 +45,7 @@ func hoistOutOfScopeFilters(ctx *sql.Context, a *Analyzer, n sql.Node, scope *pl
 // filters for further hoisting.
 func recurseSubqueryForOuterFilters(ctx *sql.Context, n sql.Node, a *Analyzer, corr sql.ColSet) (sql.Node, transform.TreeIdentity, []sql.Expression, error) {
 	var hoistFilters []sql.Expression
+	nullSupplied := nullSuppliedSubqueryAliases(n)
 	ret, same, err := transform.NodeWithCtx(ctx, n, nil, func(ctx *sql.Context, c transform.Context) (sql.Node, transform.TreeIdentity, error) {
 		n := c.Node
 		sq, _ := n.(*plan.SubqueryAlias)
@@ -59,7 +60,7 @@ func recurseSubqueryForOuterFilters(ctx *sql.Context, n sql.Node, a *Analyzer, c
 			}
 			// Filters cannot be hoisted out of a join child whose rows are not preserved, such as the right side of a
 			// LEFT JOIN LATERAL, because they would then remove rows from the other side of the join
-			if j, ok := c.Parent.(*plan.JoinNode); ok && len(hoisted) > 0 && !j.Op.IsPreservedTable(c.ChildNum) {
+			if len(hoisted) > 0 && nullSupplied[sq] {
 				newQ = plan.NewFilter(ctx, expression.JoinAnd(hoisted...), newQ)
 				hoisted = nil
 			}
@@ -162,6 +163,27 @@ func recurseSubqueryForOuterFilters(ctx *sql.Context, n sql.Node, a *Analyzer, c
 		return ret, transform.NewTree, nil
 	})
 	return ret, same, hoistFilters, err
+}
+
+// nullSuppliedSubqueryAliases returns the subquery aliases of |n|'s own scope that are on a side of a join whose rows
+// are not preserved, either as the join's child or nested within other joins.
+func nullSuppliedSubqueryAliases(n sql.Node) map[*plan.SubqueryAlias]bool {
+	aliases := make(map[*plan.SubqueryAlias]bool)
+	var visit func(n sql.Node, preserved bool)
+	visit = func(n sql.Node, preserved bool) {
+		if sq, ok := n.(*plan.SubqueryAlias); ok && !preserved {
+			aliases[sq] = true
+		}
+		if sql.IsOpaque(n) {
+			return
+		}
+		j, isJoin := n.(*plan.JoinNode)
+		for i, child := range n.Children() {
+			visit(child, preserved && (!isJoin || j.Op.IsPreservedTable(i)))
+		}
+	}
+	visit(n, true)
+	return aliases
 }
 
 // correlatedAfterHoist returns the outer columns that a subquery still references once |hoisted| filters have left it.
