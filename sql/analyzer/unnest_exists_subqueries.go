@@ -203,6 +203,14 @@ func unnestExistSubqueries(ctx *sql.Context, scope *plan.Scope, a *Analyzer, fil
 			continue
 		}
 
+		// The right side of a semi or anti join cannot read the row on the left. Only a lateral join can, which is
+		// used for a semi join without a condition.
+		if (len(s.joinFilters) > 0 || joinType != plan.JoinTypeSemi) &&
+			hasCorrelatedSubqueryAlias(ctx, s.inner, sq.Correlated()) {
+			retFilters = append(retFilters, f)
+			continue
+		}
+
 		if len(s.joinFilters) == 0 {
 			// TODO: this is unsafe to do if query was originally wrapped in a Limit that evaluates to zero
 			//   https://github.com/dolthub/dolt/issues/10493
@@ -248,6 +256,19 @@ func unnestExistSubqueries(ctx *sql.Context, scope *plan.Scope, a *Analyzer, fil
 		ret = plan.NewFilter(ctx, expression.JoinAnd(retFilters...), ret)
 	}
 	return ret, transform.NewTree, nil
+}
+
+// hasCorrelatedSubqueryAlias returns whether |n| contains a subquery alias, as the right side of a lateral join, that
+// reads a column in |corr|.
+func hasCorrelatedSubqueryAlias(ctx *sql.Context, n sql.Node, corr sql.ColSet) bool {
+	var found bool
+	transform.InspectWithOpaque(ctx, n, func(ctx *sql.Context, n sql.Node) bool {
+		if sqa, ok := n.(*plan.SubqueryAlias); ok && sqa.Correlated.Intersects(corr) {
+			found = true
+		}
+		return !found
+	})
+	return found
 }
 
 // referencesOuterScope returns true if a filter in the set is from an outer scope

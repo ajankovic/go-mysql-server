@@ -2619,6 +2619,42 @@ SELECT SUM(x) FROM xy WHERE x IN (
 		},
 	},
 	{
+		name: "EXISTS over a lateral join that reads the outer row",
+		setup: [][]string{
+			setup.MydbData[0],
+			{
+				"CREATE TABLE x (id INT PRIMARY KEY, a INT, b INT);",
+				"CREATE TABLE y (id INT PRIMARY KEY, a INT);",
+				"CREATE TABLE z (id INT PRIMARY KEY, a INT, b INT);",
+				"INSERT INTO x VALUES (1, 1, 10), (2, 1, 30), (3, 2, NULL), (4, 3, 10);",
+				"INSERT INTO y VALUES (1, 1), (2, 2);",
+				"INSERT INTO z VALUES (1, 1, 10), (2, 2, 20);",
+			},
+		},
+		tests: []JoinOpTests{
+			{
+				Query:    "SELECT x.id FROM x WHERE EXISTS (SELECT 1 FROM y JOIN LATERAL (SELECT z.a, z.b FROM z WHERE z.a = y.a AND z.b = x.b) l ON 1 = 1 WHERE y.a = x.a)",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				Query:    "SELECT x.id FROM x WHERE NOT EXISTS (SELECT 1 FROM y JOIN LATERAL (SELECT z.a, z.b FROM z WHERE z.a = y.a AND z.b = x.b) l ON 1 = 1 WHERE y.a = x.a)",
+				Expected: []sql.Row{{2}, {3}, {4}},
+			},
+			{
+				Query:    "SELECT x.id FROM x WHERE EXISTS (SELECT 1 FROM y JOIN LATERAL (SELECT z.a, z.b FROM z WHERE z.a = y.a AND z.b = x.b) l ON 1 = 1)",
+				Expected: []sql.Row{{1}, {4}},
+			},
+			{
+				Query:    "SELECT x.id FROM x WHERE NOT EXISTS (SELECT 1 FROM y JOIN LATERAL (SELECT z.a, z.b FROM z WHERE z.a = y.a AND z.b = x.b) l ON 1 = 1)",
+				Expected: []sql.Row{{2}, {3}},
+			},
+			{
+				Query:    "SELECT x.id FROM x WHERE EXISTS (SELECT 1 FROM y JOIN LATERAL (SELECT (SELECT MAX(z.b) FROM z WHERE z.b = x.b) AS m) l ON 1 = 1 WHERE l.m = x.b AND y.a = x.a)",
+				Expected: []sql.Row{{1}},
+			},
+		},
+	},
+	{
 		name: "string key test",
 		setup: [][]string{
 			{
