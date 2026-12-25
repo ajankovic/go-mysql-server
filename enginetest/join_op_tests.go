@@ -779,6 +779,42 @@ var DefaultJoinOpTests = []joinOpTest{
 		},
 	},
 	{
+		name: "WHERE condition that needs a table outside a cross join",
+		setup: [][]string{
+			setup.MydbData[0],
+			{
+				"CREATE TABLE x (id INT PRIMARY KEY, a INT);",
+				"CREATE TABLE y (id INT PRIMARY KEY, a INT, b INT);",
+				"CREATE TABLE z (id INT PRIMARY KEY, b INT);",
+				"INSERT INTO x VALUES (1, 1), (7, 2);",
+				"INSERT INTO y VALUES (1, 1, 1), (2, 2, 2);",
+				"INSERT INTO z VALUES (1, 1), (2, 2), (3, 3);",
+			},
+		},
+		tests: []JoinOpTests{
+			{
+				Query:    "SELECT x.id, y.id, z.id FROM x JOIN (y JOIN z ON 1 = 1) ON x.a = y.a WHERE y.b = z.b OR x.id = 7",
+				Expected: []sql.Row{{1, 1, 1}, {7, 2, 1}, {7, 2, 2}, {7, 2, 3}},
+			},
+			{
+				Query:    "SELECT x.id, y.id, z.id FROM x JOIN (y CROSS JOIN z) ON x.a = y.a WHERE (y.b = z.b OR x.id = 7) AND z.id < 3",
+				Expected: []sql.Row{{1, 1, 1}, {7, 2, 1}, {7, 2, 2}},
+			},
+			{
+				Query:    "SELECT x.id, y.id, z.id FROM x JOIN (y CROSS JOIN z) ON x.a = y.a WHERE y.b = z.b OR EXISTS (SELECT 1 FROM y w WHERE w.id + 5 = x.id)",
+				Expected: []sql.Row{{1, 1, 1}, {7, 2, 1}, {7, 2, 2}, {7, 2, 3}},
+			},
+			{
+				Query:    "SELECT x.id, y.id, z.id FROM x, y, z WHERE x.a = y.a AND (y.b = z.b OR x.a = z.id)",
+				Expected: []sql.Row{{1, 1, 1}, {7, 2, 2}},
+			},
+			{
+				Query:    "SELECT x.id FROM x WHERE x.id IN (SELECT y.id FROM y CROSS JOIN z WHERE y.b = z.b OR z.id = x.a)",
+				Expected: []sql.Row{{1}},
+			},
+		},
+	},
+	{
 		name: "multi pk lax lookup join",
 		setup: [][]string{
 			setup.MydbData[0],

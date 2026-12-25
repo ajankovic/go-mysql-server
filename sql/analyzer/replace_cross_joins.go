@@ -98,7 +98,7 @@ func isNotNullComplemented(_ *sql.Context, c transform.Context) bool {
 // outer join below the filter can NULL-complement are left alone.
 // There are 3 phases after we identify a Filter -> ... -> CrossJoin pattern.
 //  1. Build a list of disjunct predicate expressions by top-down splitting conjunctions (AND).
-//  2. For every CrossJoin, check whether a subset of predicates covers as join conditions,
+//  2. For every CrossJoin, check whether a subset of predicates covers as join conditions and only needs its columns,
 //     and create a new InnerJoin with the matching predicates.
 //  3. Remove predicates from the parent Filter that have been pushed into InnerJoins.
 func replaceCrossJoins(ctx *sql.Context, a *Analyzer, n sql.Node, scope *plan.Scope, sel RuleSelector, qFlags *sql.QueryFlags) (sql.Node, transform.TreeIdentity, error) {
@@ -122,7 +122,7 @@ func replaceCrossJoins(ctx *sql.Context, a *Analyzer, n sql.Node, scope *plan.Sc
 
 			joinConjs := make([]int, 0, len(predicates))
 			for i, c := range predicates {
-				if expressionCoversJoin(ctx, c, cj) {
+				if expressionCoversJoin(ctx, c, cj) && !readsOtherColumns(ctx, c, cj, f.Child) {
 					joinConjs = append(joinConjs, i)
 				}
 			}
@@ -163,5 +163,21 @@ func replaceCrossJoins(ctx *sql.Context, a *Analyzer, n sql.Node, scope *plan.Sc
 		}
 		newF, err = newF.(*plan.Filter).WithExpressions(ctx, expression.JoinAnd(newFilterExprs...))
 		return newF, transform.NewTree, err
+	})
+}
+
+// readsOtherColumns returns whether |c|, a condition on the rows of |child|, reads a column of |child| that the join |j|
+// below it does not return, as x.a in (y.b = z.b OR x.a = 1) for the join of y and z. Such a condition cannot be tested
+// at the join. A correlated subquery is always taken to read such a column.
+func readsOtherColumns(ctx *sql.Context, c sql.Expression, j *plan.JoinNode, child sql.Node) bool {
+	joinCols, childCols := j.Schema(ctx), child.Schema(ctx)
+	return transform.InspectExpr(ctx, c, func(ctx *sql.Context, e sql.Expression) bool {
+		switch e := e.(type) {
+		case *expression.GetField:
+			return !joinCols.Contains(e.Name(), e.Table()) && childCols.Contains(e.Name(), e.Table())
+		case *plan.Subquery:
+			return !e.Correlated().Empty()
+		}
+		return false
 	})
 }
