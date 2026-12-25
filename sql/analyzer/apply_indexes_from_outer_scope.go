@@ -209,6 +209,10 @@ IndexExpressions:
 	for i, idxExpr := range idxPrefixExpressions {
 		for j := range joinExprs {
 			if strings.EqualFold(idxExpr, normalizedJoinExprStrs[j]) {
+				// A text is compared with a number as a number, so a lookup of the number's text would miss '01' for 1.
+				if !sql.IsConvertibleKeyType(joinExprs[j].colExpr.Type(ctx), joinExprs[j].comparand.Type(ctx)) {
+					return nil, nil, nil
+				}
 				keyExprs[i] = joinExprs[j].comparand
 				nullmask[i] = joinExprs[j].matchnull
 				continue IndexExpressions
