@@ -3083,6 +3083,29 @@ WHERE
 		},
 	},
 	{
+		name: "not exists without a condition in a scalar subquery",
+		setup: [][]string{
+			{
+				"create table nocond_o (k int primary key, a int);",
+				"create table nocond_p (id int primary key, y int);",
+				"create table nocond_q (j int primary key, m int);",
+				"insert into nocond_o values (1, 10), (2, 11);",
+				"insert into nocond_p values (100, 11), (101, 10);",
+				"insert into nocond_q values (1, 100), (2, 101);",
+			},
+		},
+		tests: []JoinOpTests{
+			{
+				Query:    "select v.k from nocond_o v where v.a = (select min(t1.y) from nocond_p t1 where not exists (select z.m from (select min(q.m) as m from nocond_q q) z));",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "select v.k from nocond_o v where v.a = (select min(t1.y) from nocond_p t1 where not exists (select z.m from (select min(q.m) as m from nocond_q q having min(q.m) > 500) z));",
+				Expected: []sql.Row{{1}},
+			},
+		},
+	},
+	{
 		name: "join on string and number columns",
 		setup: [][]string{
 			{
