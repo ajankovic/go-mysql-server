@@ -515,6 +515,21 @@ func TestFuncDeps_LeftJoin(t *testing.T) {
 	})
 }
 
+func TestFuncDeps_FullJoin(t *testing.T) {
+	ab := &FuncDepSet{all: cols(1, 2)}
+	ab.AddNotNullable(cols(1, 2))
+	ab.AddConstants(cols(2))
+	ab.AddStrictKey(cols(1))
+	cd := NewMax1RowFDs(cols(3, 4), cols(3, 4))
+
+	join := NewFullJoinFDs(ab, cd)
+	assert.Equal(t, cols(1, 2, 3, 4), join.All())
+	assert.Equal(t, "", join.String())
+	assert.True(t, join.NotNull().Empty())
+	assert.False(t, join.HasMax1Row())
+	assert.False(t, join.ColsAreStrictKey(cols(1, 3)))
+}
+
 func TestEquivSets(t *testing.T) {
 	tests := []struct {
 		name string

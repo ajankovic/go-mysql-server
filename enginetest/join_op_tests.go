@@ -533,6 +533,25 @@ var DefaultJoinOpTests = []joinOpTest{
 		},
 	},
 	{
+		name:  "equalities in the condition of a join that returns unmatched rows",
+		setup: [][]string{unmatchedRowSetup},
+		tests: unmatchedRowTests,
+	},
+	{
+		name: "equalities in the condition of a join that returns unmatched rows, with indexes",
+		setup: [][]string{
+			unmatchedRowSetup,
+			{
+				"CREATE UNIQUE INDEX p_id ON p (id);",
+				"CREATE INDEX p_a ON p (a);",
+				"CREATE INDEX p_b ON p (b);",
+				"CREATE UNIQUE INDEX v_id ON v (id);",
+				"CREATE INDEX n_b ON n (b);",
+			},
+		},
+		tests: unmatchedRowTests,
+	},
+	{
 		name: "left join null-filter",
 		setup: [][]string{
 			setup.MydbData[0],
@@ -2824,6 +2843,38 @@ WHERE
 				Expected: []sql.Row{{"a2"}, {"b1"}, {"b2"}},
 			},
 		},
+	},
+}
+
+// unmatchedRowSetup creates tables for unmatchedRowTests, without indexes.
+var unmatchedRowSetup = []string{
+	"CREATE TABLE p (id INT, a INT, b INT);",
+	"CREATE TABLE v (id INT);",
+	"CREATE TABLE n (b INT);",
+	"INSERT INTO p VALUES (1, 1, 1), (2, 1, 2), (3, 2, NULL), (4, 1, 3);",
+	"INSERT INTO v VALUES (1), (2);",
+	"INSERT INTO n VALUES (1), (3);",
+}
+
+// unmatchedRowTests have joins that return rows without a match. The join condition does not hold for those rows, so
+// an equality that only follows from the condition must not be used to filter them.
+var unmatchedRowTests = []JoinOpTests{
+	{
+		Query:    "SELECT p.id, v.id FROM p JOIN v ON v.id = p.a WHERE NOT EXISTS (SELECT 1 FROM n WHERE n.b = p.a AND n.b = p.b)",
+		Expected: []sql.Row{{2, 1}, {3, 2}, {4, 1}},
+	},
+	{
+		Query:    "SELECT p.id, v.id, n.b FROM p FULL OUTER JOIN v ON v.id = p.b JOIN n ON n.b = p.b",
+		Expected: []sql.Row{{1, 1, 1}, {4, nil, 3}},
+	},
+	{
+		Query:    "SELECT p.id, s.id, n.b FROM p LEFT JOIN LATERAL (SELECT v.id FROM v WHERE v.id <> p.a) s ON s.id = p.b JOIN n ON n.b = p.b",
+		Expected: []sql.Row{{1, nil, 1}, {4, nil, 3}},
+	},
+	{
+		// The condition of a semi join does hold for the rows it returns.
+		Query:    "SELECT p.id, v.id FROM p JOIN v ON v.id = p.a WHERE EXISTS (SELECT 1 FROM n WHERE n.b = p.a AND n.b = p.b)",
+		Expected: []sql.Row{{1, 1}},
 	},
 }
 
