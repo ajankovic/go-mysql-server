@@ -298,7 +298,20 @@ func (b *BaseBuilder) buildHashLookup(ctx *sql.Context, n *plan.HashLookup, row 
 		if err != nil {
 			return nil, err
 		}
-		return newHashLookupGeneratingIter(n, childIter), nil
+		iter := newHashLookupGeneratingIter(n, childIter)
+		if !n.JoinType.IsSemi() {
+			return iter, nil
+		}
+		// A semi join stops at the first match, which would leave the lookup to be generated again for the next row.
+		for err == nil {
+			_, err = iter.Next(ctx)
+		}
+		if cerr := iter.Close(ctx); err == io.EOF {
+			err = cerr
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	if n.NullRejecting {
 		null, err := n.HasNullKey(ctx, n.LeftProbeKey, row)

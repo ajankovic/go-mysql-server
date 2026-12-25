@@ -873,6 +873,48 @@ var DefaultJoinOpTests = []joinOpTest{
 		},
 	},
 	{
+		name: "EXISTS and IN conditions that match several distinct rows",
+		setup: [][]string{
+			setup.MydbData[0],
+			{
+				"CREATE TABLE x (id INT PRIMARY KEY, a INT, b INT);",
+				"CREATE TABLE s (id INT PRIMARY KEY, a INT, b INT, v VARCHAR(10));",
+				"CREATE TABLE t (id INT PRIMARY KEY);",
+				"INSERT INTO x VALUES (1, 1, 5), (2, 2, 7), (3, NULL, NULL), (4, 12, 3);",
+				"INSERT INTO s VALUES (1, 7, 1, '1'), (2, 5, 1, '01'), (3, 1, 2, 'a'), (4, 1, 11, NULL), (5, 2, 10, '2'), (6, NULL, NULL, '3'), (7, 1, 5, '4');",
+				"INSERT INTO t VALUES (1), (2);",
+				"CREATE INDEX x_a ON x (a);",
+				"CREATE INDEX x_b ON x (b);",
+			},
+		},
+		tests: []JoinOpTests{
+			{
+				Query:    "SELECT x.id FROM x WHERE EXISTS (SELECT 1 FROM s WHERE s.a = x.b OR s.id = x.a)",
+				Expected: []sql.Row{{1}, {2}},
+			},
+			{
+				Query:    "SELECT x.id FROM x WHERE EXISTS (SELECT 1 FROM s JOIN t ON 1 = 1 WHERE s.a = x.b OR s.id = x.a)",
+				Expected: []sql.Row{{1}, {2}},
+			},
+			{
+				Query:    "SELECT x.id FROM x WHERE EXISTS (SELECT 1 FROM s WHERE s.a + s.b = x.a)",
+				Expected: []sql.Row{{4}},
+			},
+			{
+				Query:    "SELECT x.id FROM x WHERE EXISTS (SELECT 1 FROM s WHERE s.a = x.id AND (s.b = x.a + 1 OR s.b = x.b))",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				Query:    "SELECT x.id FROM x WHERE EXISTS (SELECT 1 FROM s WHERE s.a = x.a AND s.b = x.b)",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				Query:    "SELECT x.id FROM x WHERE (x.a, x.b) IN (SELECT s.a, s.b FROM s)",
+				Expected: []sql.Row{{1}},
+			},
+		},
+	},
+	{
 		name: "multi pk strict lookup join",
 		setup: [][]string{
 			setup.MydbData[0],
