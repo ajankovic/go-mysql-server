@@ -460,6 +460,52 @@ FROM ((SELECT 0 AS val0) AS q0
 			},
 		},
 	},
+	{
+		Name:    "aggregates over outer columns in a derived table of a subquery",
+		Dialect: "mysql",
+		SetUpScript: []string{
+			"CREATE TABLE oagg_o (k INT PRIMARY KEY, a INT, b INT);",
+			"CREATE TABLE oagg_p (id INT PRIMARY KEY, x INT, y INT);",
+			"CREATE TABLE oagg_q (j INT PRIMARY KEY, m INT);",
+			"INSERT INTO oagg_o VALUES (1, 10, 20), (2, 11, 21), (3, 12, 22), (4, 20, 40);",
+			"INSERT INTO oagg_p VALUES (100, 200, 11), (101, 201, 10);",
+			"INSERT INTO oagg_q VALUES (1, 100), (2, 101), (7, 100);",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "SELECT v.k, (SELECT * FROM (SELECT MAX(v.a + t2.y) AS s FROM oagg_p t2) z) FROM oagg_o v ORDER BY v.k;",
+				Expected: []sql.Row{{1, 21}, {2, 22}, {3, 23}, {4, 31}},
+			},
+			{
+				Query:    "SELECT v.k, (SELECT * FROM (SELECT * FROM (SELECT MIN(v.a + t2.y) AS s FROM oagg_p t2) z1) z2) FROM oagg_o v ORDER BY v.k;",
+				Expected: []sql.Row{{1, 20}, {2, 21}, {3, 22}, {4, 30}},
+			},
+			{
+				Query:    "SELECT v.k, (SELECT * FROM (SELECT GROUP_CONCAT(t2.id + v.k ORDER BY t2.id) AS s FROM oagg_p t2) z) FROM oagg_o v ORDER BY v.k;",
+				Expected: []sql.Row{{1, "101,102"}, {2, "102,103"}, {3, "103,104"}, {4, "104,105"}},
+			},
+			{
+				Query:    "SELECT v.k FROM oagg_o v WHERE 22 IN (SELECT * FROM (SELECT MAX(v.a + t2.y) AS s FROM oagg_p t2) z) ORDER BY v.k;",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				Query:    "SELECT v.k FROM oagg_o v WHERE 22 NOT IN (SELECT * FROM (SELECT MAX(v.a + t2.y) AS s FROM oagg_p t2) z) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {3}, {4}},
+			},
+			{
+				Query:    "SELECT v.k FROM oagg_o v WHERE EXISTS (SELECT * FROM (SELECT MAX(v.a + t2.y) AS s FROM oagg_p t2 GROUP BY t2.x) z WHERE z.s = 31) ORDER BY v.k;",
+				Expected: []sql.Row{{4}},
+			},
+			{
+				Query:    "SELECT v.k, (SELECT s FROM (SELECT MAX(v.a + t2.y) AS s FROM oagg_p t2 HAVING MAX(v.a + t2.y) > 22) z) FROM oagg_o v ORDER BY v.k;",
+				Expected: []sql.Row{{1, nil}, {2, nil}, {3, 23}, {4, 31}},
+			},
+			{
+				Query:    "SELECT (SELECT * FROM (SELECT MAX(v.a) AS s) z) FROM oagg_o v;",
+				Expected: []sql.Row{{20}},
+			},
+		},
+	},
 	// https://github.com/dolthub/dolt/issues/4233
 	{
 		Name:        "Test CTE definition ordering",
