@@ -207,6 +207,53 @@ var outerJoinOnFilterTests = []JoinOpTests{
 	},
 }
 
+// joinOnFalseSetup creates tables for joinOnFalseTests, without indexes.
+var joinOnFalseSetup = []string{
+	"CREATE TABLE x (id INT, a INT);",
+	"CREATE TABLE y (id INT, b INT);",
+	"CREATE TABLE z (id INT, a INT, b INT);",
+	"INSERT INTO x VALUES (1, 1), (2, 2);",
+	"INSERT INTO y VALUES (1, 1), (2, 2);",
+	"INSERT INTO z VALUES (1, 1, 1), (2, 2, NULL), (3, 1, NULL);",
+}
+
+// joinOnFalseTests have a left join whose condition is always false, and use the columns of its right side in the
+// condition of another join. Those columns are NULL in every row.
+var joinOnFalseTests = []JoinOpTests{
+	{
+		Query:    "SELECT x.id, y.id, z.id FROM x LEFT JOIN y ON 1 = 0 JOIN z ON z.a = x.a AND z.b = y.b",
+		Expected: []sql.Row{},
+	},
+	{
+		Query:    "SELECT x.id, y.id, z.id FROM x LEFT JOIN y ON 1 = 0 JOIN z ON z.a = x.a AND z.b <=> y.b",
+		Expected: []sql.Row{{1, nil, 3}, {2, nil, 2}},
+	},
+	{
+		Query:    "SELECT x.id, y.id, z.id FROM x LEFT JOIN y ON 1 = 0 JOIN z ON z.a = x.a AND x.id = y.b",
+		Expected: []sql.Row{},
+	},
+	{
+		Query:    "SELECT x.id, y.id, z.id FROM y RIGHT JOIN x ON 1 = 0 JOIN z ON z.a = x.a AND x.id = y.b",
+		Expected: []sql.Row{},
+	},
+	{
+		Query:    "SELECT x.id, y.id, z.id FROM x LEFT JOIN (y JOIN z z2 ON z2.a = y.b) ON 1 = 0 JOIN z ON z.a = x.a AND z.b <=> z2.b AND y.b IS NULL",
+		Expected: []sql.Row{{1, nil, 3}, {2, nil, 2}},
+	},
+	{
+		Query:    "SELECT x.id, y.id, z.id FROM x LEFT JOIN (y JOIN z z2 ON 1 = 0) ON y.id = x.id JOIN z ON z.a = x.a AND x.id = z2.b",
+		Expected: []sql.Row{},
+	},
+	{
+		Query:    "SELECT x.id, y.id FROM x LEFT JOIN y ON 1 = 0 WHERE EXISTS (SELECT 1 FROM z WHERE z.b = y.b)",
+		Expected: []sql.Row{},
+	},
+	{
+		Query:    "SELECT x.id, y.id FROM x LEFT JOIN y ON 1 = 0 WHERE NOT EXISTS (SELECT 1 FROM z WHERE z.b = y.b)",
+		Expected: []sql.Row{{1, nil}, {2, nil}},
+	},
+}
+
 var DefaultJoinOpTests = []joinOpTest{
 	{
 		// https://github.com/dolthub/dolt/issues/13032
@@ -2684,6 +2731,25 @@ WHERE
 				Expected: []sql.Row{},
 			},
 		},
+	},
+	{
+		name:  "condition on the right side of a left join on false",
+		setup: [][]string{joinOnFalseSetup},
+		tests: joinOnFalseTests,
+	},
+	{
+		name: "condition on the right side of a left join on false, with indexes",
+		setup: [][]string{
+			joinOnFalseSetup,
+			{
+				"CREATE UNIQUE INDEX x_id ON x (id);",
+				"CREATE INDEX x_a ON x (a);",
+				"CREATE INDEX y_b ON y (b);",
+				"CREATE INDEX z_a ON z (a);",
+				"CREATE INDEX z_b ON z (b);",
+			},
+		},
+		tests: joinOnFalseTests,
 	},
 	{
 		// https://github.com/dolthub/dolt/issues/10186

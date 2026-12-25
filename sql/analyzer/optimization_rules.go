@@ -115,10 +115,10 @@ func simplifyFilters(ctx *sql.Context, a *Analyzer, node sql.Node, scope *plan.S
 					case plan.JoinTypeLeftOuter, plan.JoinTypeLateralLeft:
 						// In a left join, we still want all rows on the left side. But because the filter is always
 						// false, it will never match rows on the right side so we can treat it like it's empty
-						return plan.NewJoin(ctx, n.Left(), plan.NewEmptyTableWithSchema(n.Right().Schema(ctx)), joinType, nil), transform.NewTree, nil
+						return plan.NewJoin(ctx, n.Left(), emptyTableForJoin(ctx, n.Right()), joinType, nil), transform.NewTree, nil
 					default:
 						// For non-outer joins, a join condition that always evaluates to false would return an empty set
-						return plan.NewEmptyTableWithSchema(n.Schema(ctx)), transform.NewTree, nil
+						return emptyTableForJoin(ctx, n), transform.NewTree, nil
 					}
 				}
 
@@ -149,6 +149,20 @@ func simplifyFilters(ctx *sql.Context, a *Analyzer, node sql.Node, scope *plan.S
 		}
 		return node, transform.SameTree, nil
 	})
+}
+
+// emptyTableForJoin returns an empty table that takes the place of |n| in a tree of joins. It has the column ids of the
+// tables in |n|, because the conditions of the other joins can still use those columns.
+func emptyTableForJoin(ctx *sql.Context, n sql.Node) sql.Node {
+	var cols sql.ColSet
+	transform.Inspect(n, func(n sql.Node) bool {
+		if t, ok := n.(plan.TableIdNode); ok {
+			cols = cols.Union(t.Columns())
+			return false
+		}
+		return true
+	})
+	return plan.NewEmptyTableWithSchema(n.Schema(ctx)).(*plan.EmptyTable).WithColumns(cols)
 }
 
 // simplifyExpressions replaces expressions that can be evaluated statically with their Literal value and removes
