@@ -1805,7 +1805,7 @@ Project
  │           │   ├─ alias1:4!null
  │           │   └─ 0 (bigint)
  │           └─ GroupBy
- │               ├─ select: alias1:4!null
+ │               ├─ select: 
  │               ├─ group: xy.x:1!null->alias1:4
  │               └─ Table
  │                   ├─ name: 

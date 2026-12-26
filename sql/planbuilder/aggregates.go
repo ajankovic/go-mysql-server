@@ -280,6 +280,11 @@ func (b *Builder) buildAggregation(fromScope, projScope *scope, groupingCols []s
 	for _, col := range fromScope.windowFuncs {
 		windowCols[col.id] = struct{}{}
 	}
+	// outerColumns are the columns read from enclosing queries.
+	var outerColumns sql.ColSet
+	if sq := fromScope.nearestSubquery(); sq != nil {
+		outerColumns = sq.correlated
+	}
 	var inspectSelectDeps func(sql.Expression, bool) bool
 	inspectSelectDeps = func(expr sql.Expression, inAlias bool) (hasWindowDep bool) {
 		transform.InspectExpr(b.ctx, expr, func(ctx *sql.Context, e sql.Expression) bool {
@@ -288,6 +293,11 @@ func (b *Builder) buildAggregation(fromScope, projScope *scope, groupingCols []s
 				if _, ok := windowCols[columnId(e.Id())]; ok {
 					hasWindowDep = true
 					return true
+				}
+				if outerColumns.Contains(e.Id()) {
+					// An outer column has one value for the whole query, even one without input rows, so the
+					// expressions above the GroupBy read it from the outer row and not from a group.
+					return false
 				}
 				colName := strings.ToLower(e.String())
 				if !selectStr[colName] {
@@ -364,6 +374,9 @@ func (b *Builder) buildAggregation(fromScope, projScope *scope, groupingCols []s
 	}
 	for _, e := range fromScope.extraCols {
 		// accessory cols used by ORDER_BY, HAVING
+		if outerColumns.Contains(sql.ColumnId(e.id)) {
+			continue
+		}
 		if !selectStr[e.String()] {
 			selectDeps = append(selectDeps, e.scalarGf())
 			selectGfs = append(selectGfs, e.scalarGf())

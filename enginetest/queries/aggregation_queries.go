@@ -1253,6 +1253,107 @@ var AggregationScriptTests = []ScriptTest{
 		},
 	},
 	{
+		Name:    "columns of an enclosing query beside aggregate functions",
+		Dialect: "mysql",
+		SetUpScript: []string{
+			"create table t1 (k int primary key, x int, y int)",
+			"create table t2 (k int primary key, x int, y int)",
+			"create table empty_table (k int primary key, x int, y int)",
+			"insert into t1 values (1, 10, 1), (2, 20, 2), (3, null, 2)",
+			"insert into t2 values (1, 5, 1), (2, 6, 2), (3, 7, 2), (4, 1, 9)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "select t1.k, (select max(t2.x) + t1.y from t2) from t1 order by t1.k",
+				Expected: []sql.Row{{1, 8}, {2, 9}, {3, 9}},
+			},
+			{
+				Query:    "select t1.k, (select t1.y from empty_table having count(*) = 0) from t1 order by t1.k",
+				Expected: []sql.Row{{1, 1}, {2, 2}, {3, 2}},
+			},
+			{
+				Query:    "select t1.k, (select count(*) + t1.y from empty_table where empty_table.k = t1.k) from t1 order by t1.k",
+				Expected: []sql.Row{{1, 1}, {2, 2}, {3, 2}},
+			},
+			{
+				Query:    "select t1.k, (select coalesce(max(empty_table.x), t1.y) from empty_table) from t1 order by t1.k",
+				Expected: []sql.Row{{1, 1}, {2, 2}, {3, 2}},
+			},
+			{
+				Query:    "select t1.k from t1 where exists (select max(t2.x) from t2 having max(t2.x) > t1.y + 5) order by t1.k",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				Query:    "select t1.k from t1 where (t1.y, 7) in (select t1.y, max(t2.x) from t2) order by t1.k",
+				Expected: []sql.Row{{1}, {2}, {3}},
+			},
+			{
+				Query:    "select t1.k, (select t1.x from empty_table having count(*) = 0 order by t1.x) from t1 order by t1.k",
+				Expected: []sql.Row{{1, 10}, {2, 20}, {3, nil}},
+			},
+			{
+				Query:    "select t1.k, t.* from t1 left join lateral (select max(empty_table.x) m, t1.y yy, count(*) + t1.k c from empty_table) t on true order by t1.k",
+				Expected: []sql.Row{{1, nil, 1, 1}, {2, nil, 2, 2}, {3, nil, 2, 3}},
+			},
+			{
+				Query:    "select t1.k, (select t.a from (select max(t2.x) + t1.y a, t1.k b from t2) t) from t1 order by t1.k",
+				Expected: []sql.Row{{1, 8}, {2, 9}, {3, 9}},
+			},
+			{
+				Query:    "select t1.k, (select t1.k + max(t2.x) s from t2 group by t2.y order by s limit 1) from t1 order by t1.k",
+				Expected: []sql.Row{{1, 2}, {2, 3}, {3, 4}},
+			},
+			{
+				Query:    "select t1.k, (select sum(t2.x) from t2 group by t2.y having sum(t2.x) > t1.y + 6 limit 1) from t1 order by t1.k",
+				Expected: []sql.Row{{1, "13"}, {2, "13"}, {3, "13"}},
+			},
+			{
+				Query:    "select t1.k, (select count(*) from (select t2.y, t1.k z, max(t2.x) from t2 group by t2.y with rollup) t where t.z = t1.k) from t1 order by t1.k",
+				Expected: []sql.Row{{1, 4}, {2, 4}, {3, 4}},
+			},
+			{
+				Query:    "select t1.k, (select (select max(t2.x) + t1.k + r.k from t2) from t1 r where r.k = 1) from t1 order by t1.k",
+				Expected: []sql.Row{{1, 9}, {2, 10}, {3, 11}},
+			},
+			{
+				Query:    "select t1.k, (select max(t2.x) + t1.y from t2 union select t1.y from empty_table having count(*) = 5) from t1 order by t1.k",
+				Expected: []sql.Row{{1, 8}, {2, 9}, {3, 9}},
+			},
+			{
+				Query:    "select t1.k, (select if(count(*) = 0, t1.k, 0) from empty_table where empty_table.x = t1.x) from t1 order by t1.k",
+				Expected: []sql.Row{{1, 1}, {2, 2}, {3, 3}},
+			},
+			{
+				Query:       "select t1.k, (select max(t2.x) + t2.y from t2) from t1",
+				ExpectedErr: sql.ErrNonAggregatedColumnWithoutGroupBy,
+			},
+			{
+				Query:       "select t1.k, (select t2.y from t2 having max(t2.x) > t1.k) from t1",
+				ExpectedErr: sql.ErrNonAggregatedColumnWithoutGroupBy,
+			},
+			{
+				Query:       "select t1.k, t.* from t1 join lateral (select t2.y, max(t2.x) + t1.k from t2) t",
+				ExpectedErr: sql.ErrNonAggregatedColumnWithoutGroupBy,
+			},
+			{
+				Query:       "select max(t1.x), (select max(t2.x) + t1.y from t2) from t1",
+				ExpectedErr: sql.ErrNonAggregatedColumnWithoutGroupBy,
+			},
+			{
+				Query:       "select t1.y, (select max(t2.x) + t1.k from t2) from t1 group by t1.y",
+				ExpectedErr: analyzererrors.ErrValidationGroupBy,
+			},
+			{
+				Query:    "set session sql_mode = ''",
+				Expected: []sql.Row{{types.NewOkResult(0)}},
+			},
+			{
+				Query:    "select t1.k, (select t1.y from empty_table having count(*) = 0) from t1 order by t1.k",
+				Expected: []sql.Row{{1, 1}, {2, 2}, {3, 2}},
+			},
+		},
+	},
+	{
 		Name:    "nonaggregated column in aggregated query",
 		Dialect: "mysql",
 		SetUpScript: []string{
