@@ -646,6 +646,55 @@ var IndexKeyTypesScriptTests = []ScriptTest{
 		},
 	},
 	{
+		Name: "indexed date compared with a time of day",
+		SetUpScript: []string{
+			"create table t (i int primary key, d date, key (d))",
+			"insert into t values (1, '2024-01-01'), (2, '2024-01-02'), (3, '2024-01-03'), (4, null)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "select i from t where d < '2024-01-02 12:00:00' order by i",
+				Expected: []sql.Row{{1}, {2}},
+			},
+			{
+				Query:    "select i from t where d <= timestamp '2024-01-02 12:00:00' order by i",
+				Expected: []sql.Row{{1}, {2}},
+			},
+			{
+				Query:    "select i from t where d > '2024-01-02 12:00:00' order by i",
+				Expected: []sql.Row{{3}},
+			},
+			{
+				Query:    "select i from t where d >= '2024-01-02 12:00:00' order by i",
+				Expected: []sql.Row{{3}},
+			},
+			{
+				Query:    "select i from t where d = '2024-01-02 12:00:00'",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "select i from t where d <> '2024-01-02 12:00:00' order by i",
+				Expected: []sql.Row{{1}, {2}, {3}},
+			},
+			{
+				Query:    "select i from t where d in ('2024-01-02 12:00:00', '2024-01-03')",
+				Expected: []sql.Row{{3}},
+			},
+			{
+				Query:    "select i from t where d not in ('2024-01-02 12:00:00') order by i",
+				Expected: []sql.Row{{1}, {2}, {3}},
+			},
+			{
+				Query:    "select i from t where d < '2024-01-02 00:00:00'",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				Query:    "select i from t where d between '2024-01-01 12:00:00' and '2024-01-02 12:00:00'",
+				Expected: []sql.Row{{2}},
+			},
+		},
+	},
+	{
 		Name: "binary type primary key",
 		SetUpScript: []string{
 			"create table t (b binary(3) primary key);",

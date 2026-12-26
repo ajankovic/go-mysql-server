@@ -1776,6 +1776,9 @@ func (c *indexCoster) buildLeafFromParts(ctx *sql.Context, id indexScanId, name 
 			if err != nil {
 				return nil, false
 			}
+			if _, ok := dayOfTime(ctx, typ, value); ok {
+				return nil, false
+			}
 			litSet = append(litSet, value)
 			setTypes = append(setTypes, lit.Type(ctx))
 			if litType == nil {
@@ -1797,15 +1800,51 @@ func (c *indexCoster) buildLeafFromParts(ctx *sql.Context, id indexScanId, name 
 	if err != nil {
 		return nil, false
 	}
+	litType := litExpr.Type(ctx)
+	if day, ok := dayOfTime(ctx, typ, value); ok {
+		// Before a time on a day are that day and the ones before it, and after the time the days after that day.
+		switch op {
+		case sql.IndexScanOpLt, sql.IndexScanOpLte:
+			op = sql.IndexScanOpLte
+		case sql.IndexScanOpGt, sql.IndexScanOpGte:
+			op = sql.IndexScanOpGt
+		default:
+			return nil, false
+		}
+		value, litType = day, types.Date
+	}
 	return &iScanLeaf{
 		id:         id,
 		name:       name,
 		typ:        typ,
 		op:         op,
 		litValue:   value,
-		litType:    litExpr.Type(ctx),
+		litType:    litType,
 		underlying: c.underlyingName,
 	}, true
+}
+
+// dayOfTime returns the day of |value|, compared with a column of type |colType|, and whether the column is a DATE and
+// the value a time on that day other than midnight. No value of the column equals such a time.
+func dayOfTime(ctx *sql.Context, colType sql.Type, value any) (any, bool) {
+	if colType == nil || colType.Type() != sqltypes.Date {
+		return nil, false
+	}
+	switch value.(type) {
+	case time.Time, string:
+	default:
+		return nil, false
+	}
+	converted, _, err := types.DatetimeMaxPrecision.Convert(ctx, value)
+	if err != nil {
+		return nil, false
+	}
+	t, ok := converted.(time.Time)
+	if !ok {
+		return nil, false
+	}
+	day := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
+	return day, !t.Equal(day)
 }
 
 // transformForIndexCosting transforms a filter expression into one more amenable to index scan costing.
