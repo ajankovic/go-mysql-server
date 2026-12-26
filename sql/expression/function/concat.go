@@ -50,7 +50,7 @@ func (c *Concat) Description() string {
 }
 
 // Type implements the Expression interface.
-func (c *Concat) Type(ctx *sql.Context) sql.Type { return types.LongText }
+func (c *Concat) Type(ctx *sql.Context) sql.Type { return collatedLongText(ctx, c) }
 
 // CollationCoercibility implements the interface sql.CollationCoercible.
 func (c *Concat) CollationCoercibility(ctx *sql.Context) (sql.CollationID, byte) {

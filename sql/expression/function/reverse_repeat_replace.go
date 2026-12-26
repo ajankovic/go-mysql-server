@@ -130,7 +130,7 @@ func (r *Repeat) String() string {
 
 // Type implements the Expression interface.
 func (r *Repeat) Type(ctx *sql.Context) sql.Type {
-	return types.LongText
+	return collatedLongText(ctx, r)
 }
 
 // IsNullable implements the Expression interface. Results larger than
@@ -246,7 +246,7 @@ func (r *Replace) String() string {
 
 // Type implements the Expression interface.
 func (r *Replace) Type(ctx *sql.Context) sql.Type {
-	return types.LongText
+	return collatedLongText(ctx, r)
 }
 
 // CollationCoercibility implements the interface sql.CollationCoercible.

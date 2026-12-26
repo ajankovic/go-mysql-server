@@ -53,7 +53,7 @@ func (f *ConcatWithSeparator) Description() string {
 }
 
 // Type implements the Expression interface.
-func (f *ConcatWithSeparator) Type(ctx *sql.Context) sql.Type { return types.LongText }
+func (f *ConcatWithSeparator) Type(ctx *sql.Context) sql.Type { return collatedLongText(ctx, f) }
 
 // CollationCoercibility implements the interface sql.CollationCoercible.
 func (c *ConcatWithSeparator) CollationCoercibility(ctx *sql.Context) (sql.CollationID, byte) {

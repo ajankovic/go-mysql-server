@@ -245,6 +245,43 @@ var StringFunctionsScriptTests = []ScriptTest{
 
 	// Set tests
 	{
+		Name: "text functions keep the collation of their arguments",
+		SetUpScript: []string{
+			"create table t (i int primary key, s varchar(10) collate utf8mb4_0900_ai_ci)",
+			"insert into t values (1, 'ab'), (2, 'AB'), (3, null)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "select i from t where coalesce(s, '') = 'Ab' order by i",
+				Expected: []sql.Row{{1}, {2}},
+			},
+			{
+				Query:    "select i from t where coalesce(s, '') like 'A%' order by i",
+				Expected: []sql.Row{{1}, {2}},
+			},
+			{
+				Query:    "select count(*) from t group by left(s, 1) order by 1",
+				Expected: []sql.Row{{1}, {2}},
+			},
+			{
+				Query:    "select count(distinct concat(s, 'x')), count(distinct coalesce(s, '')) from t",
+				Expected: []sql.Row{{1, 2}},
+			},
+			{
+				Query:    "select t.i, u.i from (select i, left(s, 2) as s from t) t join (select i, left(s, 2) as s from t) u on t.s = u.s order by 1, 2",
+				Expected: []sql.Row{{1, 1}, {1, 2}, {2, 1}, {2, 2}},
+			},
+			{
+				Query:    "select i from t where s in (select right(s, 2) as s from t where i = 1) order by i",
+				Expected: []sql.Row{{1}, {2}},
+			},
+			{
+				Query:    "select greatest(s, 'AA') = 'aB' from t where i = 1",
+				Expected: []sql.Row{{true}},
+			},
+		},
+	},
+	{
 		Name:    "find_in_set tests",
 		Dialect: "mysql",
 		SetUpScript: []string{
