@@ -127,6 +127,45 @@ var OrderingScriptTests = []ScriptTest{
 		},
 	},
 	{
+		Name: "self join sorted by a column with an index",
+		SetUpScript: []string{
+			"create table t (i int primary key, j int, key (j))",
+			"insert into t values (1, 3), (2, 1), (3, 2)",
+			"create table u (i int primary key, j int, key (j))",
+			"insert into u values (1, 1), (2, 9)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "select a.j from t a join t b on b.j = a.i order by a.j",
+				Expected: []sql.Row{{1}, {2}, {3}},
+			},
+			{
+				Query:    "select a.j from t a join t b on b.j = a.i order by a.j desc limit 1",
+				Expected: []sql.Row{{3}},
+			},
+			{
+				Query:    "select a.i, b.i from t a join t b on b.j = a.i order by b.j desc limit 1",
+				Expected: []sql.Row{{3, 1}},
+			},
+			{
+				Query:    "select a.j as x from t a join t b on b.j = a.i order by x limit 1",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				Query:    "select b.j from t a left join (select * from t where i > 1) b on b.j = a.i order by b.j",
+				Expected: []sql.Row{{nil}, {1}, {2}},
+			},
+			{
+				Query:    "select u.j from t left join u on u.j = t.i order by u.j limit 2",
+				Expected: []sql.Row{{nil}, {nil}},
+			},
+			{
+				Query:    "select u.j from t left join u on u.j = t.i order by u.j desc limit 2",
+				Expected: []sql.Row{{1}, {nil}},
+			},
+		},
+	},
+	{
 		Name: "order by with index",
 		SetUpScript: []string{
 			"create table t (i int primary key, `100` int);",

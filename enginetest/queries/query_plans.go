@@ -12666,51 +12666,53 @@ inner join pq on true
 			join datetime_table dt2 on dt1.date_col = date(date_sub(dt2.timestamp_col, interval 2 day))
 			order by 1`,
 		ExpectedPlan: "Project\n" +
-			" ├─ columns: [dt1.i:1!null]\n" +
-			" └─ Sort(dt1.i:1!null ASC nullsFirst)\n" +
-			"     └─ InnerJoin\n" +
-			"         ├─ Eq\n" +
-			"         │   ├─ dt1.date_col:2\n" +
-			"         │   └─ DATE(date_sub(dt2.timestamp_col,INTERVAL 2 DAY))\n" +
-			"         ├─ TableAlias(dt2)\n" +
-			"         │   └─ ProcessTable\n" +
-			"         │       └─ Table\n" +
-			"         │           ├─ name: datetime_table\n" +
-			"         │           └─ columns: [timestamp_col]\n" +
-			"         └─ TableAlias(dt1)\n" +
+			" ├─ columns: [dt1.i:0!null]\n" +
+			" └─ InnerJoin\n" +
+			"     ├─ Eq\n" +
+			"     │   ├─ dt1.date_col:1\n" +
+			"     │   └─ DATE(date_sub(dt2.timestamp_col,INTERVAL 2 DAY))\n" +
+			"     ├─ TableAlias(dt1)\n" +
+			"     │   └─ IndexedTableAccess(datetime_table)\n" +
+			"     │       ├─ index: [datetime_table.i]\n" +
+			"     │       ├─ static: [{[NULL, ∞)}]\n" +
+			"     │       ├─ colSet: (1,2)\n" +
+			"     │       ├─ tableId: 1\n" +
+			"     │       └─ Table\n" +
+			"     │           ├─ name: datetime_table\n" +
+			"     │           └─ columns: [i date_col]\n" +
+			"     └─ TableAlias(dt2)\n" +
+			"         └─ ProcessTable\n" +
 			"             └─ Table\n" +
 			"                 ├─ name: datetime_table\n" +
-			"                 ├─ columns: [i date_col]\n" +
-			"                 ├─ colSet: (1,2)\n" +
-			"                 └─ tableId: 1\n" +
+			"                 └─ columns: [timestamp_col]\n" +
 			"",
 		ExpectedEstimates: "Project\n" +
 			" ├─ columns: [dt1.i]\n" +
-			" └─ Sort(dt1.i ASC)\n" +
-			"     └─ InnerJoin (estimated cost=10.090 rows=3)\n" +
-			"         ├─ (dt1.date_col = DATE(date_sub(dt2.timestamp_col,INTERVAL 2 DAY)))\n" +
-			"         ├─ TableAlias(dt2)\n" +
-			"         │   └─ Table\n" +
-			"         │       ├─ name: datetime_table\n" +
-			"         │       └─ columns: [timestamp_col]\n" +
-			"         └─ TableAlias(dt1)\n" +
-			"             └─ Table\n" +
-			"                 ├─ name: datetime_table\n" +
-			"                 └─ columns: [i date_col]\n" +
+			" └─ InnerJoin (estimated cost=10.090 rows=3)\n" +
+			"     ├─ (dt1.date_col = DATE(date_sub(dt2.timestamp_col,INTERVAL 2 DAY)))\n" +
+			"     ├─ TableAlias(dt1)\n" +
+			"     │   └─ IndexedTableAccess(datetime_table)\n" +
+			"     │       ├─ index: [datetime_table.i]\n" +
+			"     │       ├─ filters: [{[NULL, ∞)}]\n" +
+			"     │       └─ columns: [i date_col]\n" +
+			"     └─ TableAlias(dt2)\n" +
+			"         └─ Table\n" +
+			"             ├─ name: datetime_table\n" +
+			"             └─ columns: [timestamp_col]\n" +
 			"",
 		ExpectedAnalysis: "Project\n" +
 			" ├─ columns: [dt1.i]\n" +
-			" └─ Sort(dt1.i ASC)\n" +
-			"     └─ InnerJoin (estimated cost=10.090 rows=3) (actual rows=2 loops=1)\n" +
-			"         ├─ (dt1.date_col = DATE(date_sub(dt2.timestamp_col,INTERVAL 2 DAY)))\n" +
-			"         ├─ TableAlias(dt2)\n" +
-			"         │   └─ Table\n" +
-			"         │       ├─ name: datetime_table\n" +
-			"         │       └─ columns: [timestamp_col]\n" +
-			"         └─ TableAlias(dt1)\n" +
-			"             └─ Table\n" +
-			"                 ├─ name: datetime_table\n" +
-			"                 └─ columns: [i date_col]\n" +
+			" └─ InnerJoin (estimated cost=10.090 rows=3) (actual rows=2 loops=1)\n" +
+			"     ├─ (dt1.date_col = DATE(date_sub(dt2.timestamp_col,INTERVAL 2 DAY)))\n" +
+			"     ├─ TableAlias(dt1)\n" +
+			"     │   └─ IndexedTableAccess(datetime_table)\n" +
+			"     │       ├─ index: [datetime_table.i]\n" +
+			"     │       ├─ filters: [{[NULL, ∞)}]\n" +
+			"     │       └─ columns: [i date_col]\n" +
+			"     └─ TableAlias(dt2)\n" +
+			"         └─ Table\n" +
+			"             ├─ name: datetime_table\n" +
+			"             └─ columns: [timestamp_col]\n" +
 			"",
 	},
 	{
@@ -12719,53 +12721,55 @@ inner join pq on true
 			order by 1 limit 3 offset 0`,
 		ExpectedPlan: "Limit(3)\n" +
 			" └─ Project\n" +
-			"     ├─ columns: [dt1.i:1!null]\n" +
-			"     └─ TopN(Limit: [3 (bigint)]; dt1.i:1!null ASC nullsFirst)\n" +
-			"         └─ InnerJoin\n" +
-			"             ├─ Eq\n" +
-			"             │   ├─ dt1.date_col:2\n" +
-			"             │   └─ DATE(date_sub(dt2.timestamp_col,INTERVAL 2 DAY))\n" +
-			"             ├─ TableAlias(dt2)\n" +
-			"             │   └─ ProcessTable\n" +
-			"             │       └─ Table\n" +
-			"             │           ├─ name: datetime_table\n" +
-			"             │           └─ columns: [timestamp_col]\n" +
-			"             └─ TableAlias(dt1)\n" +
+			"     ├─ columns: [dt1.i:0!null]\n" +
+			"     └─ InnerJoin\n" +
+			"         ├─ Eq\n" +
+			"         │   ├─ dt1.date_col:1\n" +
+			"         │   └─ DATE(date_sub(dt2.timestamp_col,INTERVAL 2 DAY))\n" +
+			"         ├─ TableAlias(dt1)\n" +
+			"         │   └─ IndexedTableAccess(datetime_table)\n" +
+			"         │       ├─ index: [datetime_table.i]\n" +
+			"         │       ├─ static: [{[NULL, ∞)}]\n" +
+			"         │       ├─ colSet: (1,2)\n" +
+			"         │       ├─ tableId: 1\n" +
+			"         │       └─ Table\n" +
+			"         │           ├─ name: datetime_table\n" +
+			"         │           └─ columns: [i date_col]\n" +
+			"         └─ TableAlias(dt2)\n" +
+			"             └─ ProcessTable\n" +
 			"                 └─ Table\n" +
 			"                     ├─ name: datetime_table\n" +
-			"                     ├─ columns: [i date_col]\n" +
-			"                     ├─ colSet: (1,2)\n" +
-			"                     └─ tableId: 1\n" +
+			"                     └─ columns: [timestamp_col]\n" +
 			"",
 		ExpectedEstimates: "Limit(3)\n" +
 			" └─ Project\n" +
 			"     ├─ columns: [dt1.i]\n" +
-			"     └─ TopN(Limit: [3]; dt1.i ASC)\n" +
-			"         └─ InnerJoin\n" +
-			"             ├─ (dt1.date_col = DATE(date_sub(dt2.timestamp_col,INTERVAL 2 DAY)))\n" +
-			"             ├─ TableAlias(dt2)\n" +
-			"             │   └─ Table\n" +
-			"             │       ├─ name: datetime_table\n" +
-			"             │       └─ columns: [timestamp_col]\n" +
-			"             └─ TableAlias(dt1)\n" +
-			"                 └─ Table\n" +
-			"                     ├─ name: datetime_table\n" +
-			"                     └─ columns: [i date_col]\n" +
+			"     └─ InnerJoin\n" +
+			"         ├─ (dt1.date_col = DATE(date_sub(dt2.timestamp_col,INTERVAL 2 DAY)))\n" +
+			"         ├─ TableAlias(dt1)\n" +
+			"         │   └─ IndexedTableAccess(datetime_table)\n" +
+			"         │       ├─ index: [datetime_table.i]\n" +
+			"         │       ├─ filters: [{[NULL, ∞)}]\n" +
+			"         │       └─ columns: [i date_col]\n" +
+			"         └─ TableAlias(dt2)\n" +
+			"             └─ Table\n" +
+			"                 ├─ name: datetime_table\n" +
+			"                 └─ columns: [timestamp_col]\n" +
 			"",
 		ExpectedAnalysis: "Limit(3)\n" +
 			" └─ Project\n" +
 			"     ├─ columns: [dt1.i]\n" +
-			"     └─ TopN(Limit: [3]; dt1.i ASC)\n" +
-			"         └─ InnerJoin\n" +
-			"             ├─ (dt1.date_col = DATE(date_sub(dt2.timestamp_col,INTERVAL 2 DAY)))\n" +
-			"             ├─ TableAlias(dt2)\n" +
-			"             │   └─ Table\n" +
-			"             │       ├─ name: datetime_table\n" +
-			"             │       └─ columns: [timestamp_col]\n" +
-			"             └─ TableAlias(dt1)\n" +
-			"                 └─ Table\n" +
-			"                     ├─ name: datetime_table\n" +
-			"                     └─ columns: [i date_col]\n" +
+			"     └─ InnerJoin\n" +
+			"         ├─ (dt1.date_col = DATE(date_sub(dt2.timestamp_col,INTERVAL 2 DAY)))\n" +
+			"         ├─ TableAlias(dt1)\n" +
+			"         │   └─ IndexedTableAccess(datetime_table)\n" +
+			"         │       ├─ index: [datetime_table.i]\n" +
+			"         │       ├─ filters: [{[NULL, ∞)}]\n" +
+			"         │       └─ columns: [i date_col]\n" +
+			"         └─ TableAlias(dt2)\n" +
+			"             └─ Table\n" +
+			"                 ├─ name: datetime_table\n" +
+			"                 └─ columns: [timestamp_col]\n" +
 			"",
 	},
 	{
@@ -12774,53 +12778,55 @@ inner join pq on true
 			order by 1 limit 3`,
 		ExpectedPlan: "Limit(3)\n" +
 			" └─ Project\n" +
-			"     ├─ columns: [dt1.i:1!null]\n" +
-			"     └─ TopN(Limit: [3 (bigint)]; dt1.i:1!null ASC nullsFirst)\n" +
-			"         └─ InnerJoin\n" +
-			"             ├─ Eq\n" +
-			"             │   ├─ dt1.date_col:2\n" +
-			"             │   └─ DATE(date_sub(dt2.timestamp_col,INTERVAL 2 DAY))\n" +
-			"             ├─ TableAlias(dt2)\n" +
-			"             │   └─ ProcessTable\n" +
-			"             │       └─ Table\n" +
-			"             │           ├─ name: datetime_table\n" +
-			"             │           └─ columns: [timestamp_col]\n" +
-			"             └─ TableAlias(dt1)\n" +
+			"     ├─ columns: [dt1.i:0!null]\n" +
+			"     └─ InnerJoin\n" +
+			"         ├─ Eq\n" +
+			"         │   ├─ dt1.date_col:1\n" +
+			"         │   └─ DATE(date_sub(dt2.timestamp_col,INTERVAL 2 DAY))\n" +
+			"         ├─ TableAlias(dt1)\n" +
+			"         │   └─ IndexedTableAccess(datetime_table)\n" +
+			"         │       ├─ index: [datetime_table.i]\n" +
+			"         │       ├─ static: [{[NULL, ∞)}]\n" +
+			"         │       ├─ colSet: (1,2)\n" +
+			"         │       ├─ tableId: 1\n" +
+			"         │       └─ Table\n" +
+			"         │           ├─ name: datetime_table\n" +
+			"         │           └─ columns: [i date_col]\n" +
+			"         └─ TableAlias(dt2)\n" +
+			"             └─ ProcessTable\n" +
 			"                 └─ Table\n" +
 			"                     ├─ name: datetime_table\n" +
-			"                     ├─ columns: [i date_col]\n" +
-			"                     ├─ colSet: (1,2)\n" +
-			"                     └─ tableId: 1\n" +
+			"                     └─ columns: [timestamp_col]\n" +
 			"",
 		ExpectedEstimates: "Limit(3)\n" +
 			" └─ Project\n" +
 			"     ├─ columns: [dt1.i]\n" +
-			"     └─ TopN(Limit: [3]; dt1.i ASC)\n" +
-			"         └─ InnerJoin\n" +
-			"             ├─ (dt1.date_col = DATE(date_sub(dt2.timestamp_col,INTERVAL 2 DAY)))\n" +
-			"             ├─ TableAlias(dt2)\n" +
-			"             │   └─ Table\n" +
-			"             │       ├─ name: datetime_table\n" +
-			"             │       └─ columns: [timestamp_col]\n" +
-			"             └─ TableAlias(dt1)\n" +
-			"                 └─ Table\n" +
-			"                     ├─ name: datetime_table\n" +
-			"                     └─ columns: [i date_col]\n" +
+			"     └─ InnerJoin\n" +
+			"         ├─ (dt1.date_col = DATE(date_sub(dt2.timestamp_col,INTERVAL 2 DAY)))\n" +
+			"         ├─ TableAlias(dt1)\n" +
+			"         │   └─ IndexedTableAccess(datetime_table)\n" +
+			"         │       ├─ index: [datetime_table.i]\n" +
+			"         │       ├─ filters: [{[NULL, ∞)}]\n" +
+			"         │       └─ columns: [i date_col]\n" +
+			"         └─ TableAlias(dt2)\n" +
+			"             └─ Table\n" +
+			"                 ├─ name: datetime_table\n" +
+			"                 └─ columns: [timestamp_col]\n" +
 			"",
 		ExpectedAnalysis: "Limit(3)\n" +
 			" └─ Project\n" +
 			"     ├─ columns: [dt1.i]\n" +
-			"     └─ TopN(Limit: [3]; dt1.i ASC)\n" +
-			"         └─ InnerJoin\n" +
-			"             ├─ (dt1.date_col = DATE(date_sub(dt2.timestamp_col,INTERVAL 2 DAY)))\n" +
-			"             ├─ TableAlias(dt2)\n" +
-			"             │   └─ Table\n" +
-			"             │       ├─ name: datetime_table\n" +
-			"             │       └─ columns: [timestamp_col]\n" +
-			"             └─ TableAlias(dt1)\n" +
-			"                 └─ Table\n" +
-			"                     ├─ name: datetime_table\n" +
-			"                     └─ columns: [i date_col]\n" +
+			"     └─ InnerJoin\n" +
+			"         ├─ (dt1.date_col = DATE(date_sub(dt2.timestamp_col,INTERVAL 2 DAY)))\n" +
+			"         ├─ TableAlias(dt1)\n" +
+			"         │   └─ IndexedTableAccess(datetime_table)\n" +
+			"         │       ├─ index: [datetime_table.i]\n" +
+			"         │       ├─ filters: [{[NULL, ∞)}]\n" +
+			"         │       └─ columns: [i date_col]\n" +
+			"         └─ TableAlias(dt2)\n" +
+			"             └─ Table\n" +
+			"                 ├─ name: datetime_table\n" +
+			"                 └─ columns: [timestamp_col]\n" +
 			"",
 	},
 	{
@@ -14237,49 +14243,51 @@ inner join pq on true
 	{
 		Query: `SELECT l.i, r.i2 FROM niltable l INNER JOIN niltable r ON l.i2 <=> r.i2 ORDER BY 1 ASC`,
 		ExpectedPlan: "Project\n" +
-			" ├─ columns: [l.i:1!null, r.i2:0]\n" +
-			" └─ Sort(l.i:1!null ASC nullsFirst)\n" +
-			"     └─ InnerJoin\n" +
-			"         ├─ (l.i2:2 <=> r.i2:0)\n" +
-			"         ├─ TableAlias(r)\n" +
-			"         │   └─ ProcessTable\n" +
-			"         │       └─ Table\n" +
-			"         │           ├─ name: niltable\n" +
-			"         │           └─ columns: [i2]\n" +
-			"         └─ TableAlias(l)\n" +
+			" ├─ columns: [l.i:0!null, r.i2:2]\n" +
+			" └─ InnerJoin\n" +
+			"     ├─ (l.i2:1 <=> r.i2:2)\n" +
+			"     ├─ TableAlias(l)\n" +
+			"     │   └─ IndexedTableAccess(niltable)\n" +
+			"     │       ├─ index: [niltable.i]\n" +
+			"     │       ├─ static: [{[NULL, ∞)}]\n" +
+			"     │       ├─ colSet: (1,2)\n" +
+			"     │       ├─ tableId: 1\n" +
+			"     │       └─ Table\n" +
+			"     │           ├─ name: niltable\n" +
+			"     │           └─ columns: [i i2]\n" +
+			"     └─ TableAlias(r)\n" +
+			"         └─ ProcessTable\n" +
 			"             └─ Table\n" +
 			"                 ├─ name: niltable\n" +
-			"                 ├─ columns: [i i2]\n" +
-			"                 ├─ colSet: (1,2)\n" +
-			"                 └─ tableId: 1\n" +
+			"                 └─ columns: [i2]\n" +
 			"",
 		ExpectedEstimates: "Project\n" +
 			" ├─ columns: [l.i, r.i2]\n" +
-			" └─ Sort(l.i ASC)\n" +
-			"     └─ InnerJoin (estimated cost=37.360 rows=7)\n" +
-			"         ├─ (l.i2 <=> r.i2)\n" +
-			"         ├─ TableAlias(r)\n" +
-			"         │   └─ Table\n" +
-			"         │       ├─ name: niltable\n" +
-			"         │       └─ columns: [i2]\n" +
-			"         └─ TableAlias(l)\n" +
-			"             └─ Table\n" +
-			"                 ├─ name: niltable\n" +
-			"                 └─ columns: [i i2]\n" +
+			" └─ InnerJoin (estimated cost=37.360 rows=7)\n" +
+			"     ├─ (l.i2 <=> r.i2)\n" +
+			"     ├─ TableAlias(l)\n" +
+			"     │   └─ IndexedTableAccess(niltable)\n" +
+			"     │       ├─ index: [niltable.i]\n" +
+			"     │       ├─ filters: [{[NULL, ∞)}]\n" +
+			"     │       └─ columns: [i i2]\n" +
+			"     └─ TableAlias(r)\n" +
+			"         └─ Table\n" +
+			"             ├─ name: niltable\n" +
+			"             └─ columns: [i2]\n" +
 			"",
 		ExpectedAnalysis: "Project\n" +
 			" ├─ columns: [l.i, r.i2]\n" +
-			" └─ Sort(l.i ASC)\n" +
-			"     └─ InnerJoin (estimated cost=37.360 rows=7) (actual rows=12 loops=1)\n" +
-			"         ├─ (l.i2 <=> r.i2)\n" +
-			"         ├─ TableAlias(r)\n" +
-			"         │   └─ Table\n" +
-			"         │       ├─ name: niltable\n" +
-			"         │       └─ columns: [i2]\n" +
-			"         └─ TableAlias(l)\n" +
-			"             └─ Table\n" +
-			"                 ├─ name: niltable\n" +
-			"                 └─ columns: [i i2]\n" +
+			" └─ InnerJoin (estimated cost=37.360 rows=7) (actual rows=12 loops=1)\n" +
+			"     ├─ (l.i2 <=> r.i2)\n" +
+			"     ├─ TableAlias(l)\n" +
+			"     │   └─ IndexedTableAccess(niltable)\n" +
+			"     │       ├─ index: [niltable.i]\n" +
+			"     │       ├─ filters: [{[NULL, ∞)}]\n" +
+			"     │       └─ columns: [i i2]\n" +
+			"     └─ TableAlias(r)\n" +
+			"         └─ Table\n" +
+			"             ├─ name: niltable\n" +
+			"             └─ columns: [i2]\n" +
 			"",
 	},
 	{
