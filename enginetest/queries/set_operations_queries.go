@@ -196,6 +196,51 @@ var SetOperationsScriptTests = []ScriptTest{
 		},
 	},
 	{
+		Name: "set operations of different times and texts",
+		SetUpScript: []string{
+			"create table t (i int primary key, d date, dt datetime, s varchar(10) collate utf8mb4_0900_ai_ci, l varchar(20) collate utf8mb4_0900_ai_ci)",
+			"insert into t values (1, '2024-01-01', '2024-01-01 00:00:00', 'ab', 'AB'), (2, '2024-01-02', '2024-01-02 12:00:00', 'cd', 'x')",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "select count(*) from (select d from t union select dt from t) u",
+				Expected: []sql.Row{{3}},
+			},
+			{
+				Query:    "select count(*) from (select d from t intersect select dt from t) u",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				Query:    "select cast(d as char) from (select d from t where i = 1 union all select dt from t where i = 2) u order by 1",
+				Expected: []sql.Row{{"2024-01-01 00:00:00"}, {"2024-01-02 12:00:00"}},
+			},
+			{
+				Query:    "select count(*) from (select s from t union select l from t) u",
+				Expected: []sql.Row{{3}},
+			},
+			{
+				Query:    "select count(*) from (select s from t intersect select l from t) u",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				Query:    "select count(*) from (select s from t except select l from t) u",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				Query:    "select count(*) from (select i as x from t union select s from t union select l from t) u",
+				Expected: []sql.Row{{5}},
+			},
+			{
+				Query:    "select count(*) from (select s as x from t union all select i from t) u where x = 'AB'",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				Query:    "select count(*) from (select s as x from t union all select cast(d as char) from t) u join (select l from t) v on x = l",
+				Expected: []sql.Row{{1}},
+			},
+		},
+	},
+	{
 		Name: "set op schema merge",
 		SetUpScript: []string{
 			"create table `left` (i int primary key, j mediumint, k varchar(20));",

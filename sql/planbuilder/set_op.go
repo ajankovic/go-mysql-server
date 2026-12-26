@@ -234,11 +234,19 @@ func (b *Builder) mergeSetOpScopeColumns(left, right []scopeColumn, tabId sql.Ta
 			col:         left[i].col,
 			originalCol: left[i].originalCol,
 			id:          left[i].id,
-			typ:         types.GeneralizeTypes(left[i].typ, right[i].typ),
+			typ:         setOpColumnType(left[i].typ, right[i].typ),
 			nullable:    left[i].nullable || right[i].nullable,
 		}
 	}
 	return merged
+}
+
+// setOpColumnType returns the type of a set operation column that combines |l| and |r|.
+func setOpColumnType(l, r sql.Type) sql.Type {
+	if types.IsTextOnly(l) && types.IsTextOnly(r) && !l.Equals(r) {
+		return textOfEither(l, r)
+	}
+	return types.GeneralizeTypes(l, r)
 }
 
 // columnConversion holds the unified conversion parameters for one set
@@ -369,6 +377,10 @@ func convertSetOpOperands(ctx *sql.Context, f *factory, node sql.Node, conversio
 		if err != nil {
 			return nil, err
 		}
+		if text, ok := conv.target.(sql.StringType); ok && types.IsTextOnly(text) && text.Collation() != sql.Collation_Default {
+			// The conversion itself gives a text of the default collation.
+			converted = expression.NewCollatedExpression(converted, text.Collation())
+		}
 		exprs[i] = expression.NewAlias(ctx, schema[i].Name, converted)
 	}
 	return plan.NewProject(ctx, exprs, node), nil
@@ -431,11 +443,44 @@ func joinSetOpType(ctx *sql.Context, l, r sql.Type) (columnConversion, error) {
 			integersAsDecimal: integersAsDecimal,
 		}, nil
 	}
+	if types.IsTime(l) && types.IsTime(r) || types.IsTimespan(l) && types.IsTimespan(r) {
+		return joinSetOpTimes(types.GeneralizeTypes(l, r)), nil
+	}
+	if kind == expression.ConvertToChar {
+		return columnConversion{target: textOfEither(l, r), kind: kind}, nil
+	}
 	joined, err := expression.CreateConvertType(kind, 0, 0)
 	if err != nil {
 		return columnConversion{}, err
 	}
 	return columnConversion{target: joined, kind: kind}, nil
+}
+
+// joinSetOpTimes returns the columnConversion for a set operation column of type |joined|, a temporal type.
+func joinSetOpTimes(joined sql.Type) columnConversion {
+	switch t := joined.(type) {
+	case types.TimespanType_:
+		return columnConversion{target: joined, kind: expression.ConvertToTime, length: t.Precision()}
+	case sql.DatetimeType:
+		if !types.IsDateType(joined) {
+			return columnConversion{target: joined, kind: expression.ConvertToDatetime, length: t.Precision()}
+		}
+	}
+	return columnConversion{target: joined, kind: expression.ConvertToDate}
+}
+
+// textOfEither returns LONGTEXT in the collation of whichever of |l| and |r| is a text, |l| if both are.
+func textOfEither(l, r sql.Type) sql.Type {
+	for _, typ := range []sql.Type{l, r} {
+		if !types.IsTextOnly(typ) {
+			continue
+		}
+		// The conversion gives a text of the default character set, which other collations do not apply to.
+		if collation := typ.(sql.StringType).Collation(); collation.CharacterSet() == sql.Collation_Default.CharacterSet() {
+			return types.CreateLongText(collation)
+		}
+	}
+	return types.LongText
 }
 
 // isMixedSignBigintUnsigned returns whether one of |l| and |r| is BIGINT

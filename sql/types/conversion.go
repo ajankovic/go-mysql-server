@@ -729,6 +729,12 @@ func GeneralizeTypes(a, b sql.Type) sql.Type {
 	}
 
 	// TODO: decide if we want to make this VarChar to match MySQL, match VarChar length to max of two types
+	if IsTextOnly(a) {
+		return LongTextForType(a)
+	}
+	if IsTextOnly(b) {
+		return LongTextForType(b)
+	}
 	return LongText
 }
 
