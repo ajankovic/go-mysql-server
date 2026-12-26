@@ -114,9 +114,13 @@ func (in *InSubquery) Eval(ctx *sql.Context, row sql.Row) (interface{}, error) {
 			return nil, nil
 		}
 
+		if comparesTimeWithText(typ, rTyp) {
+			return in.equalsAny(ctx, left, right, row)
+		}
+
 		if tupleType, ok := rTyp.(types.TupleType); ok {
 			if leftTuple, ok := left.([]any); ok && len(leftTuple) == len(tupleType) {
-				return tupleInRows(ctx, leftTuple, tupleType, values)
+				return tupleInRows(ctx, leftTuple, tupleType, exactType(typ, rTyp).(types.TupleType), values)
 			}
 		}
 
@@ -144,21 +148,88 @@ func (in *InSubquery) Eval(ctx *sql.Context, row sql.Row) (interface{}, error) {
 			return false, nil
 		}
 
-		cmp, err := rTyp.Compare(ctx, left, val)
+		// The conversion of |left| can have changed it, as of 1.5 to an integer.
+		cmp, err := exactType(typ, rTyp).Compare(ctx, left, val)
 		if err != nil {
 			return nil, err
 		}
-
-		return cmp == 0, nil
+		if cmp == 0 {
+			return true, nil
+		}
+		if _, err := values.Get(nilKey); err == nil {
+			return nil, nil
+		}
+		return false, nil
 
 	default:
 		return nil, expression.ErrUnsupportedInOperand.New(right)
 	}
 }
 
+// comparesTimeWithText returns whether values of |left| and |right|, or those of a column of both, are a time and a text.
+func comparesTimeWithText(left, right sql.Type) bool {
+	if leftTuple, ok := left.(types.TupleType); ok {
+		rightTuple, ok := right.(types.TupleType)
+		if !ok || len(leftTuple) != len(rightTuple) {
+			return false
+		}
+		for i := range leftTuple {
+			if comparesTimeWithText(leftTuple[i], rightTuple[i]) {
+				return true
+			}
+		}
+		return false
+	}
+	return types.IsTime(left) && types.IsTextOnly(right)
+}
+
+// equalsAny returns whether |left| equals any of the rows that |right| returns, comparing them one by one. A text that is
+// compared with a time is read as one, and one time can be written in many ways, so no hash of a text will do.
+func (in *InSubquery) equalsAny(ctx *sql.Context, left any, right *Subquery, row sql.Row) (any, error) {
+	vals, err := right.EvalMultiple(ctx, row)
+	if err != nil {
+		return nil, err
+	}
+	hasNull := false
+	leftLiteral := expression.NewLiteral(left, in.LeftChild.Type(ctx))
+	for _, val := range vals {
+		equal, err := expression.NewEquals(leftLiteral, expression.NewLiteral(val, right.Type(ctx))).Eval(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+		if equal == true {
+			return true, nil
+		}
+		hasNull = hasNull || equal == nil
+	}
+	if hasNull {
+		return nil, nil
+	}
+	return false, nil
+}
+
+// exactType returns the type to compare a value of |left| with one of |right| in: |right|, but for numbers, which it can
+// round, one that holds both.
+func exactType(left, right sql.Type) sql.Type {
+	leftTuple, leftOk := left.(types.TupleType)
+	rightTuple, rightOk := right.(types.TupleType)
+	if leftOk && rightOk && len(leftTuple) == len(rightTuple) {
+		exact := make(types.TupleType, len(rightTuple))
+		for i := range exact {
+			exact[i] = exactType(leftTuple[i], rightTuple[i])
+		}
+		return exact
+	}
+	if types.IsNumber(left) && types.IsNumber(right) && !left.Equals(right) {
+		return types.GetCompareType(left, right)
+	}
+	return right
+}
+
 // tupleInRows returns whether |left| is in |values|, the hashed rows of a subquery whose columns have |rowType|: true if
 // a row equals it, nil if none does but one would if its NULLs or those of |left| were known, and false otherwise.
-func tupleInRows(ctx *sql.Context, left []any, rowType types.TupleType, values sql.KeyValueCache) (any, error) {
+// |compareType| holds the types that the values are compared in.
+func tupleInRows(ctx *sql.Context, left []any, rowType, compareType types.TupleType, values sql.KeyValueCache) (any, error) {
 	// A row that equals |left| but for a NULL has another hash, so such rows are compared one by one: only those that
 	// hold a NULL, unless |left| holds one.
 	candidatesKey := allRowsKey
@@ -175,7 +246,7 @@ func tupleInRows(ctx *sql.Context, left []any, rowType types.TupleType, values s
 				return nil, err
 			}
 			if val, err := values.Get(key); err == nil {
-				cmp, _, err := expression.NullUnsafeCompareTuples(ctx, left, val.([]any), rowType)
+				cmp, _, err := expression.NullUnsafeCompareTuples(ctx, left, val.([]any), compareType)
 				if err != nil {
 					return nil, err
 				}
@@ -191,7 +262,7 @@ func tupleInRows(ctx *sql.Context, left []any, rowType types.TupleType, values s
 		return false, nil
 	}
 	for _, row := range candidates.([][]any) {
-		cmp, _, err := expression.NullUnsafeCompareTuples(ctx, left, row, rowType)
+		cmp, _, err := expression.NullUnsafeCompareTuples(ctx, left, row, compareType)
 		if err == nil && cmp == 0 {
 			return nil, nil
 		}
