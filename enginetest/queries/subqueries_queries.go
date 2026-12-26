@@ -396,6 +396,31 @@ FROM ((SELECT 0 AS val0) AS q0
 		},
 	},
 	{
+		Name: "exists over an aggregate of no rows",
+		SetUpScript: []string{
+			"create table t (i int primary key)",
+			"insert into t values (1), (2)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "select i from t where exists (select count(*) from t where 1 > 2) order by i",
+				Expected: []sql.Row{{1}, {2}},
+			},
+			{
+				Query:    "select i from t where not exists (select max(i) from t where false)",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "select i from t where exists (select max(i) from t where 1 > 2 group by i)",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "select i from t where exists (select 1 from t where 1 > 2)",
+				Expected: []sql.Row{},
+			},
+		},
+	},
+	{
 		Name: "Nested Subquery projections (NTC)",
 		SetUpScript: []string{
 			`CREATE TABLE dcim_site (id char(32) NOT NULL,created date,last_updated datetime,_custom_field_data json NOT NULL,name varchar(100) NOT NULL,_name varchar(100) NOT NULL,slug varchar(100) NOT NULL,facility varchar(50) NOT NULL,asn bigint,time_zone varchar(63) NOT NULL,description varchar(200) NOT NULL,physical_address varchar(200) NOT NULL,shipping_address varchar(200) NOT NULL,latitude decimal(8,6),longitude decimal(9,6),contact_name varchar(50) NOT NULL,contact_phone varchar(20) NOT NULL,contact_email varchar(254) NOT NULL,comments longtext NOT NULL,region_id char(32),status_id char(32),tenant_id char(32),PRIMARY KEY (id),KEY dcim_site_region_id_45210932 (region_id),KEY dcim_site_status_id_e6a50f56 (status_id),KEY dcim_site_tenant_id_15e7df63 (tenant_id),UNIQUE KEY name (name),UNIQUE KEY slug (slug)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;`,

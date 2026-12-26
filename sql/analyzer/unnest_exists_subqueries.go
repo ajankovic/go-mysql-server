@@ -464,6 +464,10 @@ func decorrelateCondition(ctx *sql.Context, cond sql.Expression, corr sql.ColSet
 // decorrelateSelector reports whether traversal in |c| should enter
 // child nodes to extract decorrelated join conditions.
 func decorrelateSelector(_ *sql.Context, c transform.Context) bool {
+	if gb, ok := c.Parent.(*plan.GroupBy); ok && len(gb.GroupByExprs) == 0 {
+		// An aggregate without grouping expressions returns one row whatever is below it, an empty table included.
+		return false
+	}
 	jn, ok := c.Parent.(*plan.JoinNode)
 	if !ok {
 		return true
