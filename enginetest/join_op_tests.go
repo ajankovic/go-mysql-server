@@ -644,7 +644,7 @@ var DefaultJoinOpTests = []joinOpTest{
 			},
 			{
 				Query:    "select * from xy where x = 1 and x != (select u from uv where u = 4);",
-				Expected: []sql.Row{{1, 0}},
+				Expected: []sql.Row{},
 			},
 			{
 				Query:    "select * from xy where x = 1 and x not in (select u from uv where u = 4);",
