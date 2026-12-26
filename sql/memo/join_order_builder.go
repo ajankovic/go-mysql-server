@@ -1130,6 +1130,10 @@ func (e *edge) calcSES(tables sets.FastIntSet, tableIds []sql.TableId) {
 // prevent invalid plans. Most of this is verbatim from the paper, but we
 // add additional restrictions for cross and left joins.
 func (e *edge) calcTES(edges []edge) {
+	// A join in the right input of a lateral join can have a filter that reads the left input. Those tables are not
+	// inputs of this join: the row on the left is already there when it runs. Joining them here instead would take
+	// this join apart from the lateral join above it, and lose a LIMIT on the lateral join's right input.
+	e.ses = e.ses.Intersection(e.op.leftVertices.Union(e.op.rightVertices))
 	e.tes = e.ses
 
 	// Degenerate predicates include 1) cross joins and 2) inner joins

@@ -2117,6 +2117,40 @@ LATERAL (
 		},
 	},
 	{
+		Name:    "EXISTS over a lateral join after a join condition on the outer row",
+		Dialect: "mysql",
+		SetUpScript: []string{
+			"CREATE TABLE llim_o (k INT PRIMARY KEY, a INT);",
+			"CREATE TABLE llim_p (id INT PRIMARY KEY, x INT);",
+			"CREATE TABLE llim_q (j INT PRIMARY KEY, y INT);",
+			"INSERT INTO llim_o VALUES (1, 1), (2, 0), (3, 1), (4, 2);",
+			"INSERT INTO llim_p VALUES (1, 1), (2, 2), (3, 2);",
+			"INSERT INTO llim_q VALUES (1, 1), (2, 2);",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "SELECT v.k FROM llim_o v WHERE EXISTS (SELECT 1 FROM llim_p t1 JOIN llim_q t2 ON v.a > 0 LEFT JOIN LATERAL (SELECT t4.x FROM llim_p t4) t3 ON t2.j > 0 WHERE v.k > 2) ORDER BY v.k;",
+				Expected: []sql.Row{{3}, {4}},
+			},
+			{
+				Query:    "SELECT v.k FROM llim_o v WHERE EXISTS (SELECT 1 FROM llim_p t1 JOIN llim_q t2 ON v.a > 0 LEFT JOIN LATERAL (SELECT v.a FROM llim_p t4 WHERE t4.x = t2.y) t3 ON t2.j > 1) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {3}, {4}},
+			},
+			{
+				Query:    "SELECT v.k FROM llim_o v WHERE NOT EXISTS (SELECT 1 FROM llim_p t1 JOIN llim_q t2 ON v.a > 0 LEFT JOIN LATERAL (SELECT t4.x FROM llim_p t4) t3 ON t2.j > 0 WHERE v.k > 2) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {2}},
+			},
+			{
+				Query:    "SELECT v.k FROM llim_o v WHERE EXISTS (SELECT 1 FROM (SELECT v.a AS z FROM llim_q) t1 JOIN (SELECT t4.x FROM llim_p t4) t2 ON v.a > 0 JOIN LATERAL (SELECT t5.j FROM llim_q t5 WHERE t5.j = t2.x) t3) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {3}, {4}},
+			},
+			{
+				Query:    "SELECT v.k FROM llim_o v WHERE EXISTS (SELECT 1 FROM (SELECT v.a AS z) t1 JOIN (SELECT MAX(t4.x) AS x FROM llim_p t4) t2 ON v.a > 0 JOIN LATERAL (SELECT t5.j FROM llim_q t5) t3) ORDER BY v.k;",
+				Expected: []sql.Row{{1}, {3}, {4}},
+			},
+		},
+	},
+	{
 		Name: "lateral join with subquery",
 		SetUpScript: []string{
 			"create table xy (x int primary key, y int);",
