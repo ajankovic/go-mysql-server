@@ -256,11 +256,16 @@ func validateGroupBy(ctx *sql.Context, a *Analyzer, n sql.Node, scope *plan.Scop
 	var orderBy *plan.Sort
 	var windowSelectExprs []sql.Expression
 	var having *plan.Having
+	// Columns of enclosing queries. The walk reaches a derived table after the query that contains it, so columns that a
+	// LATERAL derived table reads from that query aren't yet here when that query is validated.
+	outerColumns := scope.Correlated()
 	transform.InspectWithOpaque(ctx, n, func(ctx *sql.Context, n sql.Node) bool {
 		defer func() {
 			parent = n
 		}()
 		switch n := n.(type) {
+		case *plan.SubqueryAlias:
+			outerColumns = outerColumns.Union(n.Correlated)
 		case *plan.Window:
 			windowSelectExprs = make([]sql.Expression, 0, len(n.SelectExprs))
 			for _, e := range n.SelectExprs {
@@ -335,7 +340,7 @@ func validateGroupBy(ctx *sql.Context, a *Analyzer, n sql.Node, scope *plan.Scop
 			groupByOutputs := groupByOutputIds(ctx, n)
 
 			for i, expr := range selectExprs {
-				if valid, col := expressionReferencesOnlyGroupBys(ctx, groupBys, groupByDeps, groupByDepNames, groupByOutputs, expr, noGroupBy); !valid {
+				if valid, col := expressionReferencesOnlyGroupBys(ctx, groupBys, groupByDeps, groupByDepNames, groupByOutputs, outerColumns, expr, noGroupBy); !valid {
 					if noGroupBy {
 						err = sql.ErrNonAggregatedColumnWithoutGroupBy.New(i+1, col)
 					} else {
@@ -346,7 +351,7 @@ func validateGroupBy(ctx *sql.Context, a *Analyzer, n sql.Node, scope *plan.Scop
 			}
 			if havingExpr != nil {
 				havingCond := resolveHavingExpr(ctx, havingExpr.Cond, project, n.SelectDeps, groupBys)
-				if valid, col := expressionReferencesOnlyGroupBys(ctx, groupBys, groupByDeps, groupByDepNames, groupByOutputs, havingCond, noGroupBy); !valid {
+				if valid, col := expressionReferencesOnlyGroupBys(ctx, groupBys, groupByDeps, groupByDepNames, groupByOutputs, outerColumns, havingCond, noGroupBy); !valid {
 					err = analyzererrors.ErrValidationGroupByHaving.New(1, col)
 					return false
 				}
@@ -358,7 +363,7 @@ func validateGroupBy(ctx *sql.Context, a *Analyzer, n sql.Node, scope *plan.Scop
 			// validate ORDER BY expressions in aggregate queries without an explicit GROUP BY
 			if !noGroupBy {
 				for i, expr := range orderByExprs {
-					if valid, col := expressionReferencesOnlyGroupBys(ctx, groupBys, groupByDeps, groupByDepNames, groupByOutputs, expr, noGroupBy); !valid {
+					if valid, col := expressionReferencesOnlyGroupBys(ctx, groupBys, groupByDeps, groupByDepNames, groupByOutputs, outerColumns, expr, noGroupBy); !valid {
 						err = analyzererrors.ErrValidationGroupByOrderBy.New(i+1, col)
 						return false
 					}
@@ -540,7 +545,7 @@ func groupByOutputIds(ctx *sql.Context, groupBy *plan.GroupBy) sql.ColSet {
 }
 
 // expressionReferencesOnlyGroupBys validates that an expression is dependent on only group by expressions.
-func expressionReferencesOnlyGroupBys(ctx *sql.Context, groupBys map[string]bool, groupByDeps sql.ColSet, groupByDepNames map[string]bool, groupByOutputs sql.ColSet, expr sql.Expression, noGroupBy bool) (bool, string) {
+func expressionReferencesOnlyGroupBys(ctx *sql.Context, groupBys map[string]bool, groupByDeps sql.ColSet, groupByDepNames map[string]bool, groupByOutputs, outerColumns sql.ColSet, expr sql.Expression, noGroupBy bool) (bool, string) {
 	var col string
 	valid := true
 	sql.Inspect(ctx, expr, func(ctx *sql.Context, expr sql.Expression) bool {
@@ -567,7 +572,7 @@ func expressionReferencesOnlyGroupBys(ctx *sql.Context, groupBys map[string]bool
 			}
 
 			if len(expr.Children()) == 0 {
-				switch expr.(type) {
+				switch leaf := expr.(type) {
 				case sql.WindowAdaptableExpression:
 					// A window function with no arguments and an empty OVER clause (e.g. ROW_NUMBER() OVER ())
 					// has no column dependencies to validate, so it's trivially valid under an explicit GROUP BY.
@@ -578,6 +583,10 @@ func expressionReferencesOnlyGroupBys(ctx *sql.Context, groupBys map[string]bool
 						return false
 					}
 				case *expression.GetField:
+					if outerColumns.Contains(leaf.Id()) {
+						// A column of an enclosing query has one value here, as a literal does.
+						return false
+					}
 				default:
 					// An expression without column references, such as CURDATE(), has one value per group.
 					return false
