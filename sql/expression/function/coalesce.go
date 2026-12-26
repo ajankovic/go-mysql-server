@@ -103,7 +103,11 @@ func (c *Coalesce) Type(ctx *sql.Context) sql.Type {
 				continue
 			}
 			// Can't get any larger than this
-			return types.LongText
+			c.typ = types.LongText
+			if collation, _ := sql.ResolveCoercibilityExpressions(ctx, sql.CollationAllowNumericConv, c.args...); collation != sql.Collation_binary {
+				c.typ = types.CreateLongText(collation)
+			}
+			return c.typ
 		case expression.ConvertToDecimal:
 			if retType == types.Float64 || argType == types.Float64 {
 				retType = types.Float64
@@ -149,6 +153,10 @@ func (c *Coalesce) Type(ctx *sql.Context) sql.Type {
 func (c *Coalesce) CollationCoercibility(ctx *sql.Context) (collation sql.CollationID, coercibility byte) {
 	// Preferably, this would be done during evaluation, but that's not possible with the current abstraction
 	if typ := c.Type(ctx); typ != nil {
+		if types.IsTextOnly(typ) {
+			// A column's collation is preferred to a literal's, whichever is the value.
+			return sql.ResolveCoercibilityExpressions(ctx, sql.CollationAllowNumericConv, c.args...)
+		}
 		return typ.CollationCoercibility(ctx)
 	}
 	return sql.Collation_binary, 6

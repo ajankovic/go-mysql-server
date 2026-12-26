@@ -126,6 +126,16 @@ func stringResultType(ctx *sql.Context, arg sql.Expression) sql.Type {
 	return types.LongText
 }
 
+// collatedLongText returns the type of a function |e| whose result is a new text: LONGTEXT in the collation that its
+// arguments resolve to. A column of a derived table has only its type to tell how its values compare.
+func collatedLongText(ctx *sql.Context, e sql.CollationCoercible) sql.Type {
+	collation, _ := e.CollationCoercibility(ctx)
+	if collation == sql.Collation_binary || collation == sql.Collation_Default {
+		return types.LongText
+	}
+	return types.CreateLongText(collation)
+}
+
 // evalString evaluates |expr| against |row| and coerces the result
 // to a string in the given target collation. It returns ("", false, nil)
 // if the evaluated value is SQL NULL.

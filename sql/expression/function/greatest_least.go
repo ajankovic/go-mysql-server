@@ -304,6 +304,9 @@ func cmpRetType(ctx *sql.Context, args ...sql.Expression) (sql.Type, sql.Type, e
 	if hasString {
 		// TODO: Get min required VARCHAR length rather than always using LongText
 		// Tracking Issue: https://github.com/dolthub/dolt/issues/12181
+		if collation, _ := sql.ResolveCoercibilityExpressions(ctx, sql.CollationAllowNumericConv, args...); collation != sql.Collation_binary {
+			return types.CreateLongText(collation), cmpType, nil
+		}
 		return types.LongText, cmpType, nil
 	}
 

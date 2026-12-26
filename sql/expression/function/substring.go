@@ -320,7 +320,7 @@ func (s *SubstringIndex) Resolved() bool {
 }
 
 // Type implements the Expression interface.
-func (*SubstringIndex) Type(ctx *sql.Context) sql.Type { return types.LongText }
+func (s *SubstringIndex) Type(ctx *sql.Context) sql.Type { return collatedLongText(ctx, s) }
 
 // CollationCoercibility implements the interface sql.CollationCoercible.
 func (s *SubstringIndex) CollationCoercibility(ctx *sql.Context) (collation sql.CollationID, coercibility byte) {
@@ -416,7 +416,7 @@ func (l Left) Resolved() bool {
 }
 
 // Type implements the Expression interface.
-func (Left) Type(ctx *sql.Context) sql.Type { return types.LongText }
+func (l Left) Type(ctx *sql.Context) sql.Type { return collatedLongText(ctx, l) }
 
 // CollationCoercibility implements the interface sql.CollationCoercible.
 func (l Left) CollationCoercibility(ctx *sql.Context) (collation sql.CollationID, coercibility byte) {
@@ -523,7 +523,7 @@ func (r Right) Resolved() bool {
 }
 
 // Type implements the Expression interface.
-func (Right) Type(ctx *sql.Context) sql.Type { return types.LongText }
+func (r Right) Type(ctx *sql.Context) sql.Type { return collatedLongText(ctx, r) }
 
 // CollationCoercibility implements the interface sql.CollationCoercible.
 func (r Right) CollationCoercibility(ctx *sql.Context) (collation sql.CollationID, coercibility byte) {

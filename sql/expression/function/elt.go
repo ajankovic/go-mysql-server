@@ -51,7 +51,7 @@ func (e *Elt) Description() string {
 
 // Type implements the Expression interface.
 func (e *Elt) Type(ctx *sql.Context) sql.Type {
-	return types.LongText
+	return collatedLongText(ctx, e)
 }
 
 // CollationCoercibility implements the interface sql.CollationCoercible.
