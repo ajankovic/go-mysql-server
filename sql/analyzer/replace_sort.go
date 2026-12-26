@@ -230,13 +230,20 @@ func replaceIdxSortHelper(ctx *sql.Context, scope *plan.Scope, node sql.Node, so
 			if !isValidSortOrder(sortNode.SortConditions) {
 				continue
 			}
-			newLeft, sameLeft, errLeft := replaceIdxSortHelper(ctx, scope, c.Left(), sortNode)
-			if errLeft != nil {
-				return nil, transform.SameTree, errLeft
+			// Indexes are matched by the name of their table, which both sides have when a table is joined to itself.
+			newLeft, sameLeft, newRight, sameRight := c.Left(), transform.SameTree, c.Right(), transform.SameTree
+			if hasSortTables(ctx, sortNode, c.Left()) {
+				newLeft, sameLeft, err = replaceIdxSortHelper(ctx, scope, c.Left(), sortNode)
+				if err != nil {
+					return nil, transform.SameTree, err
+				}
 			}
-			newRight, sameRight, errRight := replaceIdxSortHelper(ctx, scope, c.Right(), sortNode)
-			if errRight != nil {
-				return nil, transform.SameTree, errRight
+			// The rows of an outer join that match nothing are NULL on the right, wherever they come.
+			if _, rightNulls := c.JoinType().NullComplementedSides(); !rightNulls && hasSortTables(ctx, sortNode, c.Right()) {
+				newRight, sameRight, err = replaceIdxSortHelper(ctx, scope, c.Right(), sortNode)
+				if err != nil {
+					return nil, transform.SameTree, err
+				}
 			}
 			// Neither child was converted to an IndexedTableAccess, so we can't remove the sort node
 			leftIsSorted, rightIsSorted := !sameLeft, !sameRight
@@ -302,6 +309,40 @@ func replaceIdxSortHelper(ctx *sql.Context, scope *plan.Scope, node sql.Node, so
 		return nil, transform.SameTree, err
 	}
 	return newNode, transform.NewTree, nil
+}
+
+// hasSortTables returns whether |n| has every table that the conditions of |sortNode| name.
+func hasSortTables(ctx *sql.Context, sortNode *plan.Sort, n sql.Node) bool {
+	names := make(map[string]struct{})
+	transform.Inspect(n, func(n sql.Node) bool {
+		if table, ok := n.(plan.TableIdNode); ok {
+			names[strings.ToLower(table.Name())] = struct{}{}
+			// What is below goes by the name of the alias.
+			return false
+		}
+		return true
+	})
+	projections := getProjectionExpressions(sortNode)
+	for _, cond := range sortNode.SortConditions {
+		expr := cond.Expr
+		if gf, ok := expr.(*expression.GetField); ok && gf.Table() == "" {
+			if projected, ok := projections[gf.Id()]; ok {
+				expr = projected
+			}
+		}
+		missing := transform.InspectExpr(ctx, expr, func(ctx *sql.Context, e sql.Expression) bool {
+			gf, ok := e.(*expression.GetField)
+			if !ok || gf.Table() == "" {
+				return false
+			}
+			_, found := names[strings.ToLower(gf.Table())]
+			return !found
+		})
+		if missing {
+			return false
+		}
+	}
+	return true
 }
 
 // buildReverseIndexedTable will attempt to take the lookup from an IndexedTableAccess, and return a new
