@@ -106,13 +106,20 @@ func (s *scope) aggregateOwner(columns sql.ColSet) *scope {
 		candidate := queryBlock.source
 		for _, col := range candidate.cols {
 			if columns.Contains(sql.ColumnId(col.id)) {
+				if queryBlock.lateralSource {
+					// A FROM clause cannot hold an aggregate, which then belongs to the LATERAL derived table that reads it.
+					return source
+				}
 				return candidate
 			}
+		}
+		if !queryBlock.lateralSource {
+			source = candidate
 		}
 	}
 	// If no query source supplies a referenced column,
 	// assign the aggregate to the current query.
-	return source
+	return s.queryBlock.source
 }
 
 // querySourceOrSelf returns this query block's source (i.e. its FROM scope),
