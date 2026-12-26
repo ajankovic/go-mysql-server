@@ -440,6 +440,9 @@ func getHighestProjection(ctx *sql.Context, n sql.Node) (sql.Expression, bool, e
 					return nil, false, nil
 				}
 				projCopy[i] = expression.NewGetFieldWithTable(int(a.Id()), int(tableId), a.Type(ctx), "", "", a.Name(), a.IsNullable(ctx))
+			} else if _, isField := p.(*expression.GetField); !isField && readsColumn(ctx, p) {
+				// The columns that the expression reads are below the projection, so a join on it cannot read them.
+				return nil, false, nil
 			}
 		}
 		if len(projCopy) == 1 {
@@ -472,4 +475,12 @@ func aliasTableId(ctx *sql.Context, a *expression.Alias) (sql.TableId, bool) {
 		return 0, false
 	}
 	return tableId, true
+}
+
+// readsColumn returns whether |e| reads any column.
+func readsColumn(ctx *sql.Context, e sql.Expression) bool {
+	return transform.InspectExpr(ctx, e, func(ctx *sql.Context, e sql.Expression) bool {
+		_, ok := e.(*expression.GetField)
+		return ok
+	})
 }
