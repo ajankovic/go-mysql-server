@@ -317,6 +317,43 @@ FROM ((SELECT 0 AS val0) AS q0
 		},
 	},
 	{
+		Name: "time in a subquery of texts",
+		SetUpScript: []string{
+			"create table t (i int primary key, d date, dt datetime)",
+			"insert into t values (1, '2024-01-01', '2024-01-01 10:00:00'), (2, '2024-01-02', '2024-01-02 00:00:00'), (3, null, null)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "select i from t where d in (select coalesce(d, '2024-01-05') from t) order by i",
+				Expected: []sql.Row{{1}, {2}},
+			},
+			{
+				Query:    "select i from t where d not in (select coalesce(d, '2024-01-05') from t)",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "select i from t where d not in (select concat('2024-1-', i) from t where i = 1)",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				Query:    "select i from t where dt in (select concat('2024-01-0', i) from t) order by i",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				Query:    "select i from t where (i, d) in (select i, coalesce(d, '2024-01-05') from t) order by i",
+				Expected: []sql.Row{{1}, {2}},
+			},
+			{
+				Query:    "select 1.5 in (select 2), 2.0 in (select 2), 1.5 not in (select 2), 1.5 in (select 2 union select null)",
+				Expected: []sql.Row{{false, true, true, nil}},
+			},
+			{
+				Query:    "select (1, 1.5) in (select 1, 2), (1, 2.0) in (select 1, 2), (1, 1.5) not in (select 1, 2)",
+				Expected: []sql.Row{{false, true, true}},
+			},
+		},
+	},
+	{
 		// https://github.com/dolthub/dolt/issues/10113
 		Name: "DELETE with NOT EXISTS subquery",
 		SetUpScript: []string{

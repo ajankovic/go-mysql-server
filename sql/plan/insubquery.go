@@ -109,6 +109,10 @@ func (in *InSubquery) Eval(ctx *sql.Context, row sql.Row) (interface{}, error) {
 			return nil, nil
 		}
 
+		if comparesTimeWithText(typ, rTyp) {
+			return in.equalsAny(ctx, left, right, row)
+		}
+
 		// convert left to right's type
 		nLeft, _, err := rTyp.Convert(ctx, left)
 		if err != nil {
@@ -137,7 +141,7 @@ func (in *InSubquery) Eval(ctx *sql.Context, row sql.Row) (interface{}, error) {
 			lVals, lok := left.([]interface{})
 			rVals, rok := val.([]interface{})
 			if lok && rok && len(lVals) == len(rVals) && len(lVals) == len(tup) {
-				cmp, hasNil, cErr := expression.NullUnsafeCompareTuples(ctx, lVals, rVals, tup)
+				cmp, hasNil, cErr := expression.NullUnsafeCompareTuples(ctx, lVals, rVals, exactType(typ, rTyp).(types.TupleType))
 				if cErr != nil {
 					return nil, cErr
 				}
@@ -148,16 +152,82 @@ func (in *InSubquery) Eval(ctx *sql.Context, row sql.Row) (interface{}, error) {
 			}
 		}
 
-		cmp, err := rTyp.Compare(ctx, left, val)
+		// The conversion of |left| can have changed it, as of 1.5 to an integer.
+		cmp, err := exactType(typ, rTyp).Compare(ctx, left, val)
 		if err != nil {
 			return nil, err
 		}
-
-		return cmp == 0, nil
+		if cmp == 0 {
+			return true, nil
+		}
+		if _, err := values.Get(nilKey); err == nil {
+			return nil, nil
+		}
+		return false, nil
 
 	default:
 		return nil, expression.ErrUnsupportedInOperand.New(right)
 	}
+}
+
+// comparesTimeWithText returns whether values of |left| and |right|, or those of a column of both, are a time and a text.
+func comparesTimeWithText(left, right sql.Type) bool {
+	if leftTuple, ok := left.(types.TupleType); ok {
+		rightTuple, ok := right.(types.TupleType)
+		if !ok || len(leftTuple) != len(rightTuple) {
+			return false
+		}
+		for i := range leftTuple {
+			if comparesTimeWithText(leftTuple[i], rightTuple[i]) {
+				return true
+			}
+		}
+		return false
+	}
+	return types.IsTime(left) && types.IsTextOnly(right)
+}
+
+// equalsAny returns whether |left| equals any of the rows that |right| returns, comparing them one by one. A text that is
+// compared with a time is read as one, and one time can be written in many ways, so no hash of a text will do.
+func (in *InSubquery) equalsAny(ctx *sql.Context, left any, right *Subquery, row sql.Row) (any, error) {
+	vals, err := right.EvalMultiple(ctx, row)
+	if err != nil {
+		return nil, err
+	}
+	hasNull := false
+	leftLiteral := expression.NewLiteral(left, in.LeftChild.Type(ctx))
+	for _, val := range vals {
+		equal, err := expression.NewEquals(leftLiteral, expression.NewLiteral(val, right.Type(ctx))).Eval(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+		if equal == true {
+			return true, nil
+		}
+		hasNull = hasNull || equal == nil
+	}
+	if hasNull {
+		return nil, nil
+	}
+	return false, nil
+}
+
+// exactType returns the type to compare a value of |left| with one of |right| in: |right|, but for numbers, which it can
+// round, one that holds both.
+func exactType(left, right sql.Type) sql.Type {
+	leftTuple, leftOk := left.(types.TupleType)
+	rightTuple, rightOk := right.(types.TupleType)
+	if leftOk && rightOk && len(leftTuple) == len(rightTuple) {
+		exact := make(types.TupleType, len(rightTuple))
+		for i := range exact {
+			exact[i] = exactType(leftTuple[i], rightTuple[i])
+		}
+		return exact
+	}
+	if types.IsNumber(left) && types.IsNumber(right) && !left.Equals(right) {
+		return types.GetCompareType(left, right)
+	}
+	return right
 }
 
 // WithChildren implements the Expression interface.
