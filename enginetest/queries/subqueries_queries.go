@@ -349,6 +349,35 @@ FROM ((SELECT 0 AS val0) AS q0
 		},
 	},
 	{
+		Name: "subquery that selects an expression without an alias",
+		SetUpScript: []string{
+			"create table t (i int primary key, s varchar(10))",
+			"insert into t values (1, 'a'), (2, 'B'), (3, 'C')",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "select i from t where s in (select upper(u.s) from t u) order by i",
+				Expected: []sql.Row{{2}, {3}},
+			},
+			{
+				Query:    "select i from t where s in (select UPPER(u.s) from t u) order by i",
+				Expected: []sql.Row{{2}, {3}},
+			},
+			{
+				Query:    "select i from t where i = (select abs(u.i) from t u where u.i = 2)",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				Query:    "select i from t where s not in (select upper(u.s) from t u)",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				Query:    "select i from t where i < (select floor(avg(u.i)) from t u)",
+				Expected: []sql.Row{{1}},
+			},
+		},
+	},
+	{
 		// https://github.com/dolthub/dolt/issues/9935
 		Dialect: "mysql",
 		Name:    "Incorrect use of negation in AntiJoinIncludingNulls",
