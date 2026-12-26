@@ -1103,7 +1103,8 @@ func inValsToMySQLRangeCollHelper[N cmp.Ordered](ctx *sql.Context, vals []any, t
 	}
 
 	if len(res) == 0 {
-		return nil, true
+		// No value can equal the column. Without a range the lookup would be of the whole index.
+		return sql.MySQLRangeCollection{{sql.EmptyRangeColumnExpr(typ)}}, true
 	}
 	return res, true
 }

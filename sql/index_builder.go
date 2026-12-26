@@ -266,26 +266,28 @@ func (b *MySQLIndexBuilder) NotEquals(ctx *Context, colExpr string, keyType Type
 		return b
 	}
 	// if converting from float to int results in rounding, then it's entire range (excluding nulls)
-	switch k := key.(type) {
-	case float32:
-		if float32(int64(k)) != k {
-			b.updateCol(ctx, colExpr, NotNullRangeColumnExpr(colTyp))
-			return b
-		}
-	case float64:
-		if float64(int64(k)) != k {
-			b.updateCol(ctx, colExpr, NotNullRangeColumnExpr(colTyp))
-			return b
-		}
-	case *apd.Decimal:
-		kInt, err := DecimalRound(k, 0)
-		if err != nil {
-			b.err = err
-			return b
-		}
-		if k.Cmp(kInt) != 0 {
-			b.updateCol(ctx, colExpr, NotNullRangeColumnExpr(colTyp))
-			return b
+	if t, ok := colTyp.(NumberType); ok && t.IsNumericType() && !t.IsFloat() {
+		switch k := key.(type) {
+		case float32:
+			if float32(int64(k)) != k {
+				b.updateCol(ctx, colExpr, NotNullRangeColumnExpr(colTyp))
+				return b
+			}
+		case float64:
+			if float64(int64(k)) != k {
+				b.updateCol(ctx, colExpr, NotNullRangeColumnExpr(colTyp))
+				return b
+			}
+		case *apd.Decimal:
+			kInt, err := DecimalRound(k, 0)
+			if err != nil {
+				b.err = err
+				return b
+			}
+			if k.Cmp(kInt) != 0 {
+				b.updateCol(ctx, colExpr, NotNullRangeColumnExpr(colTyp))
+				return b
+			}
 		}
 	}
 

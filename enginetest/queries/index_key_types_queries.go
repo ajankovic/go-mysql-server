@@ -613,6 +613,43 @@ var IndexKeyTypesScriptTests = []ScriptTest{
 		},
 	},
 	{
+		Name: "indexed numbers and fractions",
+		SetUpScript: []string{
+			"create table t (i int primary key, j int, c decimal(10,2), key (j), key (c))",
+			"insert into t values (1, 1, 1.50), (2, 2, 2.25), (3, 3, null)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "select i from t where c <> 1.5",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				Query:    "select i from t where c not in (1.5, 3)",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				Query:    "select i from t where j <> 1.5 order by i",
+				Expected: []sql.Row{{1}, {2}, {3}},
+			},
+			{
+				Query:    "select i from t where i in (1.5)",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "select i from t where j in (1.5, 2.5)",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "select i from t where j in (1.5, 2)",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				Query:    "select (select i from t where j in (0.5))",
+				Expected: []sql.Row{{nil}},
+			},
+		},
+	},
+	{
 		Name: "int secondary index with float filter",
 		SetUpScript: []string{
 			"create table t0 (i int);",
