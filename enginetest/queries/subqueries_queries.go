@@ -249,6 +249,29 @@ var SubqueriesScriptTests = []ScriptTest{
 		},
 	},
 	{
+		Name: "subquery column with the name of an outer alias",
+		SetUpScript: []string{
+			"create table t (i int primary key, a int)",
+			"create table u (i int primary key, c decimal(10,2))",
+			"insert into t values (1, 1), (2, 2)",
+			"insert into u values (1, 1.50), (2, 0.25)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "with w as (select i, a as x from t union all select i, c from u) select w.x, z.s from w join (select (select sum(x) from w) as s) z order by 1",
+				Expected: []sql.Row{{"0.25", "4.75"}, {"1.00", "4.75"}, {"1.50", "4.75"}, {"2.00", "4.75"}},
+			},
+			{
+				Query:    "with w as (select i, a as x from t union all select i, c from u) select (select (select count(*) from w) as x) as x",
+				Expected: []sql.Row{{4}},
+			},
+			{
+				Query:    "select a + 1 as b, (select b) from t order by 1",
+				Expected: []sql.Row{{2, 2}, {3, 3}},
+			},
+		},
+	},
+	{
 		// https://github.com/dolthub/doltgresql/issues/4170
 		Name: "lateral derived table projecting outer columns with EXISTS and NOT EXISTS",
 		SetUpScript: []string{
