@@ -1909,6 +1909,58 @@ var LateralJoinScriptTests = []ScriptTest{
 		},
 	},
 	{
+		Name:    "aggregates over columns of the tables before a lateral derived table",
+		Dialect: "mysql",
+		SetUpScript: []string{
+			"CREATE TABLE lagg_a (k INT PRIMARY KEY, v INT);",
+			"CREATE TABLE lagg_b (id INT PRIMARY KEY, g INT);",
+			"INSERT INTO lagg_a VALUES (1, 4), (2, 5), (3, 8);",
+			"INSERT INTO lagg_b VALUES (1, 1), (2, 1), (3, 2), (4, 2);",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "SELECT t1.k, t2.x FROM lagg_a t1 JOIN LATERAL (SELECT MAX(t3.id + t1.k) AS x FROM lagg_b t3) t2 ORDER BY t1.k;",
+				Expected: []sql.Row{{1, 5}, {2, 6}, {3, 7}},
+			},
+			{
+				Query:    "SELECT t1.k, t2.x FROM lagg_a t1, LATERAL (SELECT MAX(t1.v) AS x FROM lagg_b t3) t2 ORDER BY t1.k;",
+				Expected: []sql.Row{{1, 4}, {2, 5}, {3, 8}},
+			},
+			{
+				Query:    "SELECT t1.k, t2.g, t2.x FROM lagg_a t1 JOIN LATERAL (SELECT t3.g, COUNT(t3.id * t1.v) AS x FROM lagg_b t3 GROUP BY t3.g) t2 ORDER BY t1.k, t2.g;",
+				Expected: []sql.Row{{1, 1, 2}, {1, 2, 2}, {2, 1, 2}, {2, 2, 2}, {3, 1, 2}, {3, 2, 2}},
+			},
+			{
+				Query:    "SELECT t1.k, t2.g FROM lagg_a t1 JOIN LATERAL (SELECT t3.g FROM lagg_b t3 GROUP BY t3.g HAVING MAX(t3.id + t1.k) > 5) t2 ORDER BY t1.k, t2.g;",
+				Expected: []sql.Row{{2, 2}, {3, 2}},
+			},
+			{
+				Query:    "SELECT t1.k, t2.x FROM lagg_a t1 LEFT JOIN LATERAL (SELECT GROUP_CONCAT(t3.id + t1.k ORDER BY t3.id) AS x FROM lagg_b t3 WHERE t3.id > t1.k) t2 ON TRUE ORDER BY t1.k;",
+				Expected: []sql.Row{{1, "3,4,5"}, {2, "5,6"}, {3, "7"}},
+			},
+			{
+				Query:    "SELECT t1.k, t2.x, t4.y FROM lagg_a t1 JOIN LATERAL (SELECT MAX(t3.id * t1.k) AS x FROM lagg_b t3) t2 JOIN LATERAL (SELECT MIN(t5.id + t2.x + t1.k) AS y FROM lagg_b t5) t4 ORDER BY t1.k;",
+				Expected: []sql.Row{{1, 4, 6}, {2, 8, 11}, {3, 12, 16}},
+			},
+			{
+				Query:    "SELECT t1.k, t2.x FROM lagg_a t1 JOIN LATERAL (SELECT * FROM (SELECT MAX(t3.id * t1.k) AS x FROM lagg_b t3) z) t2 ORDER BY t1.k;",
+				Expected: []sql.Row{{1, 4}, {2, 8}, {3, 12}},
+			},
+			{
+				Query:    "SELECT t1.k, t2.x FROM lagg_a t1 JOIN LATERAL (SELECT (SELECT MAX(t3.id * t1.k) FROM lagg_b t3) AS x) t2 ORDER BY t1.k;",
+				Expected: []sql.Row{{1, 4}, {2, 8}, {3, 12}},
+			},
+			{
+				Query:    "SELECT t1.k, t2.x FROM lagg_a t1 JOIN LATERAL (SELECT (SELECT COUNT(t1.k)) AS x FROM lagg_b t4) t2 ORDER BY t1.k;",
+				Expected: []sql.Row{{1, 4}, {2, 4}, {3, 4}},
+			},
+			{
+				Query:    "SELECT v.k, (SELECT MAX(t2.x) FROM lagg_a t1 JOIN LATERAL (SELECT MAX(v.k + t3.id + t1.k) AS x FROM lagg_b t3) t2) FROM lagg_a v ORDER BY v.k;",
+				Expected: []sql.Row{{1, 8}, {2, 9}, {3, 10}},
+			},
+		},
+	},
+	{
 		Name: "multiple lateral joins with references to left tables",
 		SetUpScript: []string{
 			"create table students (id int primary key, name varchar(50), major int);",

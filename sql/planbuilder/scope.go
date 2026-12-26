@@ -44,6 +44,23 @@ type queryBlock struct {
 	// correlations records columns resolved outside this query block. It is nil
 	// for a top-level query.
 	correlations *subquery
+	// lateralSource is true for the block that stands for the tables to the
+	// left of a LATERAL derived table. See lateralSourceBlock.
+	lateralSource bool
+}
+
+// lateralSourceBlock returns the block that encloses a LATERAL derived table
+// with |s|, the tables to its left in |inScope|'s FROM clause, as its source.
+// Those tables are visible in the derived table, while the SELECT they belong
+// to is not: its FROM scope does not exist yet. They only supply columns, and
+// never own an aggregate.
+func (s *scope) lateralSourceBlock(inScope *scope) *queryBlock {
+	return &queryBlock{
+		source:        s,
+		parent:        inScope.queryBlock,
+		correlations:  inScope.nearestSubquery(),
+		lateralSource: true,
+	}
 }
 
 // enclosingSubqueries returns the subqueries between this query block and its

@@ -103,6 +103,7 @@ func (b *Builder) buildJoin(inScope *scope, te *ast.JoinTableExpr) (outScope *sc
 	rightInScope := inScope
 	if b.isLateral(te.RightExpr) && te.Join != ast.RightJoinStr {
 		rightInScope = leftScope
+		leftScope.queryBlock = leftScope.lateralSourceBlock(inScope)
 	}
 	rightScope := b.buildDataSource(rightInScope, te.RightExpr)
 
