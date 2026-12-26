@@ -97,6 +97,21 @@ func unnestSelectExistsHelper(ctx *sql.Context, scope *plan.Scope, a *Analyzer, 
 	})
 }
 
+// showOuterScope returns |n|, the query of a subquery expression, with outer scope visibility for the derived tables in
+// it that read the outer columns |corr|. They normally get it when the subquery is analyzed, but inside a set operation it becomes a join before that.
+func showOuterScope(ctx *sql.Context, n sql.Node, corr sql.ColSet) (sql.Node, error) {
+	n, _, err := transform.NodeWithOpaque(ctx, n, func(ctx *sql.Context, n sql.Node) (sql.Node, transform.TreeIdentity, error) {
+		sqa, ok := n.(*plan.SubqueryAlias)
+		if !ok || sqa.OuterScopeVisibility || !sqa.Correlated.Intersects(corr) {
+			return n, transform.SameTree, nil
+		}
+		visible := *sqa
+		visible.OuterScopeVisibility = true
+		return &visible, transform.NewTree, nil
+	})
+	return n, err
+}
+
 // simplifyPartialJoinParents discards nodes that will not affect an existence check.
 func simplifyPartialJoinParents(n sql.Node) (sql.Node, bool) {
 	ret := n
@@ -186,6 +201,12 @@ func unnestExistSubqueries(ctx *sql.Context, scope *plan.Scope, a *Analyzer, fil
 		// if we reached here, |s| contains the state we need to
 		// decorrelate the subquery expression into a new node
 		same = transform.NewTree
+		if s.inner != nil {
+			s.inner, err = showOuterScope(ctx, s.inner, sq.Correlated())
+			if err != nil {
+				return nil, transform.SameTree, err
+			}
+		}
 		var comment string
 		if c, ok := ret.(sql.CommentedNode); ok {
 			comment = c.Comment()

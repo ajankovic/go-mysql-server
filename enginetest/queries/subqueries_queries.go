@@ -446,6 +446,34 @@ FROM ((SELECT 0 AS val0) AS q0
 		},
 	},
 	{
+		Name:    "EXISTS over a derived table on the outer row in a set operation",
+		Dialect: "mysql",
+		SetUpScript: []string{
+			"CREATE TABLE uex_a (k INT PRIMARY KEY, v INT);",
+			"CREATE TABLE uex_b (id INT PRIMARY KEY);",
+			"INSERT INTO uex_a VALUES (1, 10), (2, 20), (3, 30);",
+			"INSERT INTO uex_b VALUES (1), (2);",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "SELECT v FROM uex_a WHERE EXISTS (SELECT 1 FROM (SELECT uex_a.k) t JOIN uex_b) UNION SELECT 99 ORDER BY 1;",
+				Expected: []sql.Row{{10}, {20}, {30}, {99}},
+			},
+			{
+				Query:    "SELECT t.v FROM (SELECT k, v FROM uex_a WHERE EXISTS (SELECT 1 FROM (SELECT uex_a.k) t JOIN uex_b) UNION ALL SELECT k, v FROM uex_a WHERE k = 1) t ORDER BY 1;",
+				Expected: []sql.Row{{10}, {10}, {20}, {30}},
+			},
+			{
+				Query:    "SELECT v FROM uex_a WHERE EXISTS (SELECT 1 FROM (SELECT * FROM (SELECT uex_a.k + id AS z FROM uex_b) t1) t2 WHERE t2.z = 4) UNION SELECT 99 ORDER BY 1;",
+				Expected: []sql.Row{{20}, {30}, {99}},
+			},
+			{
+				Query:    "SELECT v FROM uex_a WHERE EXISTS (SELECT 1 FROM (SELECT uex_a.k AS z) t JOIN uex_b ON id = 1) AND EXISTS (SELECT 1 FROM (SELECT uex_a.v AS z) t JOIN uex_b ON t.z > 10) UNION SELECT 99 ORDER BY 1;",
+				Expected: []sql.Row{{20}, {30}, {99}},
+			},
+		},
+	},
+	{
 		Name: "Slightly more complex example for the Exists Clause",
 		SetUpScript: []string{
 			"create table store(store_id int, item_id int, primary key (store_id, item_id))",
