@@ -148,6 +148,10 @@ func charCastMaxBytesPerChar(ctx *sql.Context, castToType, charset string) int64
 }
 
 func (f *factory) buildConvert(ctx *sql.Context, expr sql.Expression, castToType, charset string, typeLength, typeScale int, hasTypeLength, explicit bool) (sql.Expression, error) {
+	if explicit && typeLength == 0 && typeScale == 0 && strings.EqualFold(castToType, expression.ConvertToDecimal) {
+		// CAST(x AS DECIMAL) is a cast to DECIMAL(10,0).
+		typeLength = 10
+	}
 	convType, err := expression.CreateConvertType(castToType, typeLength, typeScale)
 	if err != nil {
 		return nil, err

@@ -4379,7 +4379,7 @@ SELECT * FROM cte WHERE  d = 2;`,
 		Query:           "SELECT SUM( DISTINCT CAST(i AS DECIMAL)) from mytable;",
 		ExpectedColumns: sql.Schema{{Name: "SUM( DISTINCT CAST(i AS DECIMAL))", Type: types.MustCreateColumnDecimalType(65, 30)}},
 		Expected: []sql.Row{
-			{"6.000000000000000000000000000000"},
+			{"6"},
 		},
 	},
 	{

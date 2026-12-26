@@ -229,6 +229,27 @@ var NumericScriptTests = []ScriptTest{
 		},
 	},
 	{
+		Name: "cast to decimal without a precision",
+		SetUpScript: []string{
+			"create table t (i int primary key, c decimal(10,2), f double)",
+			"insert into t values (1, 1.50, 0.5), (2, -2.25, 1e0), (3, null, 3.7)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "select cast(c as decimal), cast(f as decimal(5,1)) from t order by i",
+				Expected: []sql.Row{{"2", "0.5"}, {"-2", "1.0"}, {nil, "3.7"}},
+			},
+			{
+				Query:    "select cast(1.5 as decimal), cast('2.4' as decimal), convert(1.25, decimal(4,1))",
+				Expected: []sql.Row{{"2", "2", "1.3"}},
+			},
+			{
+				Query:    "select i from t where cast(c as decimal) = c",
+				Expected: []sql.Row{},
+			},
+		},
+	},
+	{
 		Name:    "bits don't work on server",
 		Dialect: "mysql",
 		SetUpScript: []string{
@@ -285,7 +306,7 @@ var NumericScriptTests = []ScriptTest{
 		},
 		Assertions: []ScriptTestAssertion{
 			{
-				Query:    "SELECT COUNT(*) FROM test WHERE number = CONVERT('11981.5923291839784651', DECIMAL)",
+				Query:    "SELECT COUNT(*) FROM test WHERE number = CONVERT('11981.5923291839784651', DECIMAL(40,16))",
 				Expected: []sql.Row{{1}},
 			},
 			{
@@ -293,7 +314,7 @@ var NumericScriptTests = []ScriptTest{
 				Expected: []sql.Row{{types.NewOkResult(1)}},
 			},
 			{
-				Query:    "SELECT COUNT(*) FROM test WHERE number = CONVERT('11981.5923291839784651', DECIMAL)",
+				Query:    "SELECT COUNT(*) FROM test WHERE number = CONVERT('11981.5923291839784651', DECIMAL(40,16))",
 				Expected: []sql.Row{{2}},
 			},
 			{
@@ -301,7 +322,7 @@ var NumericScriptTests = []ScriptTest{
 				Expected: []sql.Row{{types.NewOkResult(1)}},
 			},
 			{
-				Query:    "SELECT COUNT(*) FROM test WHERE number = CONVERT('119815923291839784651.1198159232918398', DECIMAL)",
+				Query:    "SELECT COUNT(*) FROM test WHERE number = CONVERT('119815923291839784651.1198159232918398', DECIMAL(40,16))",
 				Expected: []sql.Row{{1}},
 			},
 			{
@@ -309,7 +330,7 @@ var NumericScriptTests = []ScriptTest{
 				Expected: []sql.Row{{types.NewOkResult(1)}},
 			},
 			{
-				Query:    "SELECT COUNT(*) FROM test WHERE number = CONVERT('1.1981592329183978', DECIMAL)",
+				Query:    "SELECT COUNT(*) FROM test WHERE number = CONVERT('1.1981592329183978', DECIMAL(40,16))",
 				Expected: []sql.Row{{1}},
 			},
 			{
@@ -317,7 +338,7 @@ var NumericScriptTests = []ScriptTest{
 				Expected: []sql.Row{{types.NewOkResult(1)}},
 			},
 			{
-				Query:    "SELECT COUNT(*) FROM test WHERE number = CONVERT('1.1981592329183979', DECIMAL)",
+				Query:    "SELECT COUNT(*) FROM test WHERE number = CONVERT('1.1981592329183979', DECIMAL(40,16))",
 				Expected: []sql.Row{{1}},
 			},
 			{
