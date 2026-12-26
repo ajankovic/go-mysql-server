@@ -855,6 +855,27 @@ where
 		},
 	},
 	{
+		Name: "except keeps an empty text",
+		SetUpScript: []string{
+			"create table t (i int primary key, s varchar(10))",
+			"insert into t values (1, ''), (2, 'a'), (3, null)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "select s from t except select 'a'",
+				Expected: []sql.Row{{""}, {nil}},
+			},
+			{
+				Query:    "select s from t except all select null",
+				Expected: []sql.Row{{""}, {"a"}},
+			},
+			{
+				Query:    "select s from t except select ''",
+				Expected: []sql.Row{{"a"}, {nil}},
+			},
+		},
+	},
+	{
 		// TODO: Doltgres does not support this query
 		// https://github.com/dolthub/dolt/issues/9631
 		Name:    "test union/intersect/except over subqueries over joins",
