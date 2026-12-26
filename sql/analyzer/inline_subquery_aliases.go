@@ -26,11 +26,14 @@ import (
 type aliasScope struct {
 	aliases map[string]sql.Expression
 	parent  *aliasScope
+	// correlated holds the columns that the subquery of this scope reads from the scopes around it.
+	correlated sql.ColSet
 }
 
-func (a *aliasScope) push() *aliasScope {
+func (a *aliasScope) push(correlated sql.ColSet) *aliasScope {
 	return &aliasScope{
-		parent: a,
+		parent:     a,
+		correlated: correlated,
 	}
 }
 
@@ -89,12 +92,15 @@ func inlineSubqueryAliasRefsHelper(ctx *sql.Context, scope *aliasScope, n sql.No
 					}
 				case *expression.GetField:
 					// is an alias ref?
-					// check if in parent scope
+					// check if in parent scope. A column of the subquery's own can have the name of an outer alias.
+					if !scope.correlated.Contains(e.Id()) {
+						return e, transform.SameTree, nil
+					}
 					if alias, inOuter := scope.isOuterRef(strings.ToLower(e.Name())); e.Table() == "" && alias != nil && inOuter {
 						return alias, transform.NewTree, nil
 					}
 				case *plan.Subquery:
-					subqScope := scope.push()
+					subqScope := scope.push(e.Correlated())
 					newQ, err := inlineSubqueryAliasRefsHelper(ctx, subqScope, e.Query)
 					if err != nil {
 						return e, transform.SameTree, err
