@@ -701,8 +701,10 @@ func (ui *UnionIter) Close(ctx *sql.Context) error {
 }
 
 type IntersectIter struct {
-	LIter  sql.RowIter
-	RIter  sql.RowIter
+	LIter sql.RowIter
+	RIter sql.RowIter
+	// Schema is that of the rows of both sides, whose types tell which values are equal.
+	Schema sql.Schema
 	cache  map[uint64]int
 	cached bool
 }
@@ -719,7 +721,7 @@ func (ii *IntersectIter) Next(ctx *sql.Context) (sql.Row, error) {
 				return nil, err
 			}
 
-			hash, herr := hash.HashOf(ctx, nil, res)
+			hash, herr := hash.HashOf(ctx, ii.Schema, res)
 			if herr != nil {
 				return nil, herr
 			}
@@ -737,7 +739,7 @@ func (ii *IntersectIter) Next(ctx *sql.Context) (sql.Row, error) {
 			return nil, err
 		}
 
-		hash, herr := hash.HashOf(ctx, nil, res)
+		hash, herr := hash.HashOf(ctx, ii.Schema, res)
 		if herr != nil {
 			return nil, herr
 		}
@@ -768,8 +770,10 @@ func (ii *IntersectIter) Close(ctx *sql.Context) error {
 }
 
 type ExceptIter struct {
-	LIter  sql.RowIter
-	RIter  sql.RowIter
+	LIter sql.RowIter
+	RIter sql.RowIter
+	// Schema is that of the rows of both sides, whose types tell which values are equal.
+	Schema sql.Schema
 	cache  map[uint64]int
 	cached bool
 }
@@ -783,7 +787,7 @@ func (ei *ExceptIter) Next(ctx *sql.Context) (sql.Row, error) {
 				return nil, err
 			}
 
-			hash, herr := hash.HashOf(ctx, nil, res)
+			hash, herr := hash.HashOf(ctx, ei.Schema, res)
 			if herr != nil {
 				return nil, herr
 			}
@@ -805,7 +809,7 @@ func (ei *ExceptIter) Next(ctx *sql.Context) (sql.Row, error) {
 			return nil, err
 		}
 
-		hash, herr := hash.HashOf(ctx, nil, res)
+		hash, herr := hash.HashOf(ctx, ei.Schema, res)
 		if herr != nil {
 			return nil, herr
 		}

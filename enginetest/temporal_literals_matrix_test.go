@@ -54,7 +54,7 @@ type temporalMatrixKey struct {
 // parsing, timezones, sql_mode, text/hash/string functions, conditionals, temporal functions,
 // numeric/boolean/cast contexts, comparisons, IN/BETWEEN, indexed lookups, JSON, DML/DDL,
 // user variables, views/CTAS, stored procedures, prepared statements, aggregates, and UNIONs.
-// All 96 remaining differences from MySQL 8.4.13 are isolated in temporalMatrixKnownDiffs below.
+// All 92 remaining differences from MySQL 8.4.13 are isolated in temporalMatrixKnownDiffs below.
 func TestTemporalLiteralsMatrix(t *testing.T) {
 	if os.Getenv("SERVER_ENGINE_TEST") == "true" {
 		t.Skip("ServerEngine parameterizes SQL literals and truncates TIMESTAMP(N) precision in the client harness")
@@ -266,10 +266,6 @@ var temporalMatrixKnownDiffs = []temporalMatrixKnownDiff{
 	{category: "7_prepared", query: "EXECUTE ps1 USING @p1, @p2, @p3", mysql: "20200229.000000 | 2020-02-29z | 123456.000000", gms: "20200229 | 2020-02-29z | 123456", skip: true},
 
 	// UNION projection pushdown formats DATE/TIME branches before generalizing union column type (4 queries)
-	{category: "8_agg_union_join_extra", query: "SELECT x, CONCAT(x, 'z') FROM (SELECT d AS x FROM t_temp WHERE id = 1 UNION SELECT dt AS x FROM t_temp WHERE id = 1) u ORDER BY x", mysql: "2020-02-29 00:00:00 | 2020-02-29 00:00:00z ; 2020-02-29 12:34:56 | 2020-02-29 12:34:56z", gms: "2020-02-29 00:00:00 | 2020-02-29z ; 2020-02-29 12:34:56 | 2020-02-29 12:34:56z", skip: true},
-	{category: "8_agg_union_join_extra", query: "SELECT x, CONCAT(x, 'z') FROM (SELECT d AS x FROM t_temp WHERE id = 1 UNION SELECT dt3 AS x FROM t_temp WHERE id = 1) u ORDER BY x", mysql: "2020-02-29 00:00:00.000 | 2020-02-29 00:00:00.000z ; 2020-02-29 12:34:56.789 | 2020-02-29 12:34:56.789z", gms: "2020-02-29 00:00:00.000 | 2020-02-29z ; 2020-02-29 12:34:56.789 | 2020-02-29 12:34:56.789z", skip: true},
-	{category: "8_agg_union_join_extra", query: "SELECT x, CONCAT(x, 'z') FROM (SELECT DATE'2020-02-29' AS x UNION SELECT TIMESTAMP'2020-02-29 12:34:56' AS x) u ORDER BY x", mysql: "2020-02-29 00:00:00 | 2020-02-29 00:00:00z ; 2020-02-29 12:34:56 | 2020-02-29 12:34:56z", gms: "2020-02-29 00:00:00 | 2020-02-29z ; 2020-02-29 12:34:56 | 2020-02-29 12:34:56z", skip: true},
-	{category: "8_agg_union_join_extra", query: "SELECT x, CONCAT(x, 'z') FROM (SELECT TIME'12:34:56' AS x UNION SELECT TIME'12:34:56.789' AS x) u ORDER BY x", mysql: "12:34:56.000 | 12:34:56.000z ; 12:34:56.789 | 12:34:56.789z", gms: "12:34:56.000 | 12:34:56z ; 12:34:56.789 | 12:34:56.789z", skip: true},
 }
 
 var temporalMatrixSteps = []temporalMatrixStep{

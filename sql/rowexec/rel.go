@@ -933,8 +933,9 @@ func (b *BaseBuilder) buildSetOp(ctx *sql.Context, s *plan.SetOp, row sql.Row) (
 			return nil, err
 		}
 		iter = &iters.IntersectIter{
-			LIter: iter,
-			RIter: iter2,
+			LIter:  iter,
+			RIter:  iter2,
+			Schema: s.Schema(ctx),
 		}
 	case plan.ExceptType:
 		var iter2 sql.RowIter
@@ -954,8 +955,9 @@ func (b *BaseBuilder) buildSetOp(ctx *sql.Context, s *plan.SetOp, row sql.Row) (
 			iter2 = dIter2
 		}
 		iter = &iters.ExceptIter{
-			LIter: iter,
-			RIter: iter2,
+			LIter:  iter,
+			RIter:  iter2,
+			Schema: s.Schema(ctx),
 		}
 	}
 
