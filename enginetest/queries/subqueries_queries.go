@@ -262,6 +262,39 @@ var SubqueriesScriptTests = []ScriptTest{
 		},
 	},
 	{
+		Name: "comparison with a scalar subquery without rows",
+		SetUpScript: []string{
+			"create table t (i int primary key, j int)",
+			"insert into t values (1, 1), (2, 2), (3, null)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "select i from t where j <> (select j from t where i = 9)",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "select i from t where not (j = (select j from t where i = 9))",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "select i from t where j <> (select j from t where i = 1)",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				Query:    "select i from t where j <> (select j from t where i = 3)",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "select i from t where j <=> (select j from t where i = 9)",
+				Expected: []sql.Row{{3}},
+			},
+			{
+				Query:    "select i from t where j <=> (select j from t where i = 1)",
+				Expected: []sql.Row{{1}},
+			},
+		},
+	},
+	{
 		// Expressions without an alias, such as COUNT(*), get an unreferencable alias, which must stay unreferencable
 		// after rules such as replaceCountStar rewrite its child.
 		Name: "unaliased expressions rewritten by analyzer rules",

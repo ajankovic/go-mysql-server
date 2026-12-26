@@ -32,6 +32,8 @@ type applyJoin struct {
 	r        *plan.Subquery
 	op       plan.JoinType
 	max1     bool
+	// negated means that the filter is the negation of the comparison in |filter|.
+	negated bool
 }
 
 // unnestInSubqueries converts expression.Comparer with a plan.InSubqueryExpression
@@ -77,7 +79,8 @@ func unnestInSubqueries(ctx *sql.Context, a *Analyzer, n sql.Node, scope *plan.S
 			var newFilters []sql.Expression
 
 			// separate decorrelation candidates
-			for _, e := range filters {
+			for _, filterExpr := range filters {
+				e := filterExpr
 				if !plan.IsNullRejecting(ctx, e) {
 					// TODO: rewrite dual table to permit in-scope joins,
 					// which aren't possible when values are projected
@@ -99,7 +102,7 @@ func unnestInSubqueries(ctx *sql.Context, a *Analyzer, n sql.Node, scope *plan.S
 				var sq *plan.Subquery
 				var l sql.Expression
 				var joinF sql.Expression
-				var max1 bool
+				var max1, negated bool
 				var inSubquery plan.InSubqueryExpression
 				switch e := candE.(type) {
 				case plan.InSubqueryExpression:
@@ -107,11 +110,20 @@ func unnestInSubqueries(ctx *sql.Context, a *Analyzer, n sql.Node, scope *plan.S
 					l = e.Left()
 					inSubquery = e
 				case expression.Comparer, expression.Equality:
+					if !plan.IsNullRejecting(ctx, candE) {
+						// <=> can be true for a subquery without rows, which a join cannot tell.
+						newFilters = append(newFilters, filterExpr)
+						continue
+					}
 					sq, l, joinF, err = scalarSubqueryComparison(ctx, e.(expression.BinaryExpression))
 					if err != nil {
 						return n, transform.SameTree, err
 					}
 
+					// A scalar subquery without rows is NULL, and so is its comparison, negated or not. An anti join would
+					// keep the row, so a negated comparison is the condition of a semi join.
+					negated = op == plan.JoinTypeAnti
+					op = plan.JoinTypeSemi
 					max1 = true
 				default:
 				}
@@ -124,6 +136,7 @@ func unnestInSubqueries(ctx *sql.Context, a *Analyzer, n sql.Node, scope *plan.S
 						max1:     max1,
 						original: e,
 						inSubq:   inSubquery,
+						negated:  negated,
 					})
 				} else {
 					newFilters = append(newFilters, e)
@@ -187,6 +200,9 @@ func unnestInSubqueries(ctx *sql.Context, a *Analyzer, n sql.Node, scope *plan.S
 					filter, err = m.filter.WithChildren(ctx, m.l, rightF)
 					if err != nil {
 						return n, transform.SameTree, err
+					}
+					if m.negated {
+						filter = expression.NewNot(filter)
 					}
 				}
 
